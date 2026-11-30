@@ -13,7 +13,7 @@ from difflib import SequenceMatcher
 
 _HIGH_RISK = re.compile(
     r"\b(fee|fees|price|cost|charge|penalty|fine|eligib(?:le|ility)|"
-    r"deadline|due date|effective date|commencement|threshold|"
+    r"deadline|due date|effective date|commencement|threshold|age|minimum age|years old|lodge by|"
     r"required document|supporting document|must submit|must provide|"
     r"application requirement|payment|lodgement|lodge at|valid for|"
     r"expires|expiry|visa condition|legal requirement|"
@@ -27,8 +27,7 @@ _LEGAL_REFERENCE = re.compile(
 )
 _NUMBER_OR_DATE = re.compile(
     r"(?:\bK\s*\d+(?:[.,]\d+)?\b|"
-    r"\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b|"
-    r"\b20\d{2}\b|\b\d+(?:[.,]\d+)?\s*(?:days?|months?|years?)\b)",
+    r"\b\d+(?:[.,]\d+)?\s*(?:days?|months?|years?|percent|%)\b)",
     re.IGNORECASE,
 )
 

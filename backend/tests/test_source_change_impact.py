@@ -92,3 +92,12 @@ def test_refresh_assessment_records_change_impact_and_holds_unverified_update():
     assert audit["change_impact"]["category"] == "significant"
     assert audit["change_impact"]["requires_hold"] is True
     assert decision.action.value == "hold"
+
+
+def test_last_updated_timestamp_alone_does_not_trigger_high_risk_hold():
+    result = classify_source_change(
+        "Last updated: 2026-11-28. This page describes the agency's service history.",
+        "Last updated: 2026-11-29. This page describes the agency's service history.",
+    )
+    assert result.category == "routine"
+    assert result.requires_hold is False

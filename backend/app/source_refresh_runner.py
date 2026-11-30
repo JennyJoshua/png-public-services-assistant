@@ -171,18 +171,20 @@ def _build_assessment(
     fetched_at = _parse_timestamp(str(page["last_checked_at"]))
     scope = _scope_statement(source.institution, source.title)
     change_impact = classify_source_change(previous_text, str(page.get("text") or ""))
-    verification_passed = (
-        bool(verification.get("controlling_instrument_verified"))
-        and bool(verification.get("conflict_check_completed"))
-        and not bool(verification.get("unresolved_conflict"))
-    )
-    change_hold = change_impact.requires_hold and not (
-        change_impact.category == "significant" and verification_passed
-    )
     temporal = verify_temporal_signals(
         str(page.get("text") or ""),
         fetched_at=fetched_at,
         metadata=page.get("metadata") if isinstance(page.get("metadata"), dict) else None,
+    )
+    verification_passed = (
+        temporal.currentness_signal
+        and bool(verification.get("controlling_instrument_verified"))
+        and bool(verification.get("conflict_check_completed"))
+        and len(verification.get("corroborating_official_sources", ())) >= 1
+        and not bool(verification.get("unresolved_conflict"))
+    )
+    change_hold = change_impact.requires_hold and not (
+        change_impact.category == "significant" and verification_passed
     )
     assessment_input = AssessmentInput(
         registered_url=source.url,

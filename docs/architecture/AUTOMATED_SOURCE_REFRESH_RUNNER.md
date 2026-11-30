@@ -73,14 +73,14 @@ change ratio, category, and risk signals.
 - **Routine:** only a small, low-risk wording or presentation change is detected;
   the normal source-assessment gates still apply.
 - **Significant:** changed text includes service/policy risk terms, numeric
-  amounts/dates/periods, or changed legal-instrument references. It is held
+  amounts, policy-linked dates/periods, or changed legal-instrument references. It is held
   unless the exact mapped controlling-document and conflict checks pass.
 - **Review:** a broad substantive change without a recognised risk label is
   held conservatively rather than assumed harmless.
 - **Initial:** no prior accepted version exists; ordinary initial assessment
   gates apply.
 
-Risk terms are checked in a small context window around changed words, so a
+Risk terms are checked in a small context window around changed words. A generic page-maintenance timestamp by itself is not treated as a policy change, while dates near deadlines/effective-date language remain high risk. This ensures a
 changed value or required-document name is detected even when its surrounding
 label remains unchanged. The classifier is a risk signal, not a semantic or
 legal judgement. It does not approve sources, assign evidence classes, alter
