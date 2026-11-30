@@ -60,3 +60,32 @@ See [Supabase Runtime Connection](SUPABASE_RUNTIME_CONNECTION.md) for the connec
 ## Current operational boundary
 
 The workflow and runner are code-only until the repository secret is configured. The runner has not been executed against production data, no source has been activated by this batch, and no Render deployment has been performed.
+
+
+## Automated source-change impact classification
+
+Every fetched candidate is compared with the extracted text of its last accepted
+immutable version. The comparison is deterministic and recorded in the immutable
+assessment input, including bounded old/new changed excerpts, changed-word count,
+change ratio, category, and risk signals.
+
+- **Unchanged:** normalized text is identical.
+- **Routine:** only a small, low-risk wording or presentation change is detected;
+  the normal source-assessment gates still apply.
+- **Significant:** changed text includes service/policy risk terms, numeric
+  amounts, policy-linked dates/periods, or changed legal-instrument references. It is held
+  unless the exact mapped controlling-document and conflict checks pass.
+- **Review:** a broad substantive change without a recognised risk label is
+  held conservatively rather than assumed harmless.
+- **Initial:** no prior accepted version exists; ordinary initial assessment
+  gates apply.
+
+Risk terms are checked in a small context window around changed words. A generic page-maintenance timestamp by itself is not treated as a policy change, while dates near deadlines/effective-date language remain high risk. This ensures a
+changed value or required-document name is detected even when its surrounding
+label remains unchanged. The classifier is a risk signal, not a semantic or
+legal judgement. It does not approve sources, assign evidence classes, alter
+live RAG retrieval, or replace controlling-instrument verification. Routine
+changes still need to pass every existing source-assessment hard gate.
+
+The comparison uses only the prior accepted version, not a held/rejected
+candidate, so repeated refreshes cannot silently redefine the baseline.
