@@ -60,7 +60,7 @@ def classify_source_change(previous_text: str | None, current_text: str) -> Chan
     if old_tokens == new_tokens:
         return ChangeImpact("unchanged", "", "", 0, 0.0, (), False, False)
 
-    matcher = SequenceMatcher(a=old_tokens, b=new_tokens, autojunk=False)
+    matcher = SequenceMatcher(a=old_tokens, b=new_tokens, autojunk=True)
     old_changed: list[str] = []
     new_changed: list[str] = []
     old_context: list[str] = []
