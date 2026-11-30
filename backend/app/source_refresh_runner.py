@@ -19,6 +19,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from app.source_assessment import AssessmentInput, AssessmentAction, assess_source
+from app.source_change_impact import classify_source_change
 from app.source_verification import (
     verify_cross_document_consistency,
     verify_temporal_signals,
@@ -51,7 +52,8 @@ select
     s.source_class,
     s.status,
     s.active_version_id,
-    v.content_sha256 as active_content_sha256
+    v.content_sha256 as active_content_sha256,
+    v.extracted_text as active_extracted_text
 from private.source_registry as s
 left join private.source_versions as v
   on v.id = s.active_version_id
@@ -163,10 +165,20 @@ def _build_assessment(
     source: Any,
     page: dict[str, Any],
     verification: dict[str, Any] | None = None,
+    previous_text: str | None = None,
 ) -> tuple[Any, dict[str, Any]]:
     verification = verification or {}
     fetched_at = _parse_timestamp(str(page["last_checked_at"]))
     scope = _scope_statement(source.institution, source.title)
+    change_impact = classify_source_change(previous_text, str(page.get("text") or ""))
+    verification_passed = (
+        bool(verification.get("controlling_instrument_verified"))
+        and bool(verification.get("conflict_check_completed"))
+        and not bool(verification.get("unresolved_conflict"))
+    )
+    change_hold = change_impact.requires_hold and not (
+        change_impact.category == "significant" and verification_passed
+    )
     temporal = verify_temporal_signals(
         str(page.get("text") or ""),
         fetched_at=fetched_at,
@@ -192,6 +204,7 @@ def _build_assessment(
         unresolved_conflict=(
             temporal.explicit_conflict_signal
             or bool(verification.get("unresolved_conflict"))
+            or change_hold
         ),
         superseded=temporal.superseded,
     )
@@ -221,8 +234,27 @@ def _build_assessment(
             or bool(verification.get("unresolved_conflict"))
         ),
         "superseded": temporal.superseded,
+        "change_impact": {
+            "category": change_impact.category,
+            "changed_old_excerpt": change_impact.changed_old_excerpt,
+            "changed_new_excerpt": change_impact.changed_new_excerpt,
+            "changed_word_count": change_impact.changed_word_count,
+            "change_ratio": change_impact.change_ratio,
+            "risk_signals": list(change_impact.risk_signals),
+            "requires_evidence_verification": change_impact.requires_evidence_verification,
+            "requires_hold": change_hold,
+            "verification_passed": verification_passed,
+        },
     }
-    return assess_source(assessment_input), audit_input
+    decision = assess_source(assessment_input)
+    if change_hold and decision.action is AssessmentAction.ACTIVATE:
+        from dataclasses import replace
+        decision = replace(
+            decision,
+            action=AssessmentAction.HOLD,
+            reasons=tuple(decision.reasons) + ("source_change_impact_requires_verification",),
+        )
+    return decision, audit_input
 
 
 async def _start_run(
@@ -706,7 +738,9 @@ async def run_source_refresh(
 
             counts["fetched_count"] += 1
             verification = await _fetch_source_verification_documents(source, page)
-            decision, audit_input = _build_assessment(source, page, verification)
+            decision, audit_input = _build_assessment(
+                source, page, verification, source_row.get("active_extracted_text")
+            )
             outcome = await _persist_assessment(
                 pool,
                 source_row=source_row,
