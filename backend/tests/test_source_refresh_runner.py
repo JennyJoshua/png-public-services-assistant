@@ -117,3 +117,25 @@ def test_refresh_timestamp_must_include_timezone():
     with pytest.raises(ValueError, match="timezone"):
         _parse_timestamp("2026-11-27T07:00:00")
     assert _parse_timestamp("2026-11-27T07:00:00+00:00").tzinfo == timezone.utc
+
+
+def test_refresh_report_summarizes_outcomes_and_reason_codes():
+    from app.source_refresh_report import build_refresh_report
+    report = build_refresh_report({"status": "partial", "counts": {"source_count": 5, "fetched_count": 4, "activated_count": 1, "unchanged_count": 1, "held_count": 1, "excluded_count": 1, "failure_count": 1}, "items": [{"source_key": "pngcir_identity", "outcome": "held", "change_impact": "significant", "reasons": ["source_change_impact_requires_verification"]}, {"source_key": "rta_licensing", "outcome": "fetch_failed", "reasons": ["source_fetch_failed"], "http_status": 503}]})
+    assert "Sources due:** 5" in report
+    assert "significant" in report
+    assert "http_503" in report
+    assert "source_change_impact_requires_verification" in report
+
+
+def test_refresh_report_sanitizes_untrusted_reason_text():
+    from app.source_refresh_report import build_refresh_report
+    report = build_refresh_report({"status": "partial", "counts": {"source_count": 1, "failure_count": 1}, "items": [{"source_key": "source_a", "outcome": "fetch_failed", "reasons": ["https://example.gov.pg/private?token=do-not-print"]}]})
+    assert "https://" not in report
+    assert "do-not-print" not in report
+
+
+def test_refresh_report_handles_empty_run():
+    from app.source_refresh_report import build_refresh_report
+    report = build_refresh_report({"status": "completed", "counts": {"source_count": 0}, "items": []})
+    assert "None recorded" in report

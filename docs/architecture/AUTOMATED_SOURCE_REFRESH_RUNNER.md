@@ -89,3 +89,8 @@ changes still need to pass every existing source-assessment hard gate.
 
 The comparison uses only the prior accepted version, not a held/rejected
 candidate, so repeated refreshes cannot silently redefine the baseline.
+
+
+## Automated exception reporting
+
+Each scheduled or manually dispatched run writes a concise GitHub Actions job summary with totals for due, fetched, activated, unchanged, held, excluded, and failed sources. Exceptions are listed by configured source key, outcome, change-impact category, and bounded reason codes. HTTP status is included when available. The report excludes fetched page text, excerpts, raw URLs, and raw fetch error messages; detailed evidence remains in private audit records. Routine outcomes are counted but do not create a human-review task. Exceptions remain retryable under the existing refresh policy. Reporting does not approve or activate sources.

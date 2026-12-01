@@ -27,6 +27,7 @@ from app.source_verification import (
 from app.source_content import USER_AGENT, _fetch_one
 from app.source_instrument_registry import VERIFICATION_PLANS
 from app.source_registry import SOURCES, Source
+from app.source_refresh_report import build_refresh_report
 from app.source_store import SourceStoreError, get_source_pool
 
 logger = logging.getLogger(__name__)
@@ -693,6 +694,8 @@ async def run_source_refresh(
         "unchanged_count": 0,
     }
 
+    items: list[dict[str, Any]] = []
+
     try:
         due_rows = await _load_due_sources(pool)
         counts["source_count"] = len(due_rows)
@@ -703,8 +706,9 @@ async def run_source_refresh(
             if source is None:
                 continue
             if row["institution"] != source.institution or row["topic"] != source.title:
-                logger.error("Registry identity mismatch for %s; skipping.", row["registered_url"])
+                logger.error("Registry identity mismatch for configured source key %s; skipping.", row["source_key"])
                 counts["failure_count"] += 1
+                items.append({"source_key": row["source_key"], "outcome": "identity_mismatch", "reasons": ["registry_identity_mismatch"]})
                 continue
             due.append((row, source))
 
@@ -736,6 +740,7 @@ async def run_source_refresh(
                 await _record_fetch_failure(
                     pool, source_row=source_row, run_id=run_id, status=fetch_status
                 )
+                items.append({"source_key": source_row["source_key"], "outcome": "fetch_failed", "reasons": ["source_fetch_failed"], "http_status": fetch_status.get("http_status")})
                 continue
 
             counts["fetched_count"] += 1
@@ -752,6 +757,8 @@ async def run_source_refresh(
                 decision=decision,
                 audit_input=audit_input,
             )
+            impact = audit_input.get("change_impact", {}).get("category", "not_assessed")
+            items.append({"source_key": source_row["source_key"], "outcome": outcome, "change_impact": impact, "reasons": list(decision.reasons) if outcome in {"held", "excluded"} else []})
             if outcome == "activated":
                 counts["activated_count"] += 1
             elif outcome == "held":
@@ -762,9 +769,9 @@ async def run_source_refresh(
                 counts["unchanged_count"] += 1
 
         await _finish_run(pool, run_id, counts=counts)
-        return {"run_id": str(run_id), "status": "partial" if (
-            counts["failure_count"] or counts["held_count"] or counts["excluded_count"]
-        ) else "completed", **counts}
+        summary = {"run_id": str(run_id), "status": "partial" if (counts["failure_count"] or counts["held_count"] or counts["excluded_count"]) else "completed", "counts": counts, "items": items}
+        _publish_github_summary(summary)
+        return summary
     except Exception:
         logger.exception("Source refresh run failed.")
         try:
@@ -772,6 +779,14 @@ async def run_source_refresh(
         except Exception:
             logger.exception("Could not persist failed refresh-run status.")
         raise
+
+
+def _publish_github_summary(summary: dict[str, Any]) -> None:
+    """Append a privacy-safe report to GitHub Actions; no-op outside Actions."""
+    summary_path = os.getenv("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        with open(summary_path, "a", encoding="utf-8") as handle:
+            handle.write(build_refresh_report(summary))
 
 
 async def _main() -> None:
