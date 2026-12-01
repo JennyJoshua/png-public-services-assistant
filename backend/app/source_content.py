@@ -5,9 +5,11 @@ import asyncio
 import io
 import hashlib
 import logging
+import ipaddress
+import socket
 import re
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse, urlsplit
 
 import httpx
 from bs4 import BeautifulSoup
@@ -26,6 +28,9 @@ REFRESH_SECONDS = 24 * 60 * 60
 MAX_DOWNLOAD_BYTES = 5_000_000
 MAX_TEXT_CHARS = 24_000
 MAX_PDF_PAGES = 80
+MAX_REDIRECTS = 5
+MAX_FETCH_CONCURRENCY = 3
+REDIRECT_CODES = {301, 302, 303, 307, 308}
 MAX_CONTEXT_CHARS = 14_000
 MAX_CONTEXT_PAGES = 6
 USER_AGENT = "PNGPublicServicesAssistant/1.0 (+https://github.com/JennyJoshua/png-public-services-assistant)"
@@ -142,6 +147,51 @@ def _extract_pdf(raw: bytes) -> tuple[str, str]:
     return _clean_text("\n".join(pages)), "PDF document"
 
 
+
+
+def _normalise_source_url(url: str) -> str:
+    parsed = urlsplit(url.strip())
+    if (
+        parsed.scheme.lower() != "https"
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.port not in (None, 443)
+        or parsed.fragment
+    ):
+        raise ValueError("Source URL must be a clean HTTPS URL on the standard port.")
+    host = parsed.hostname.rstrip(".").lower()
+    if host in {"localhost", "localhost.localdomain"} or host.endswith((".localhost", ".local", ".internal")):
+        raise ValueError("Source hostname is not publicly routable.")
+    try:
+        literal_ip = ipaddress.ip_address(host)
+    except ValueError:
+        literal_ip = None
+    if literal_ip is not None and not literal_ip.is_global:
+        raise ValueError("Source URL IP address is not globally routable.")
+    return parsed._replace(fragment="").geturl()
+
+
+async def _resolve_public_host(host: str, port: int = 443) -> None:
+    """Reject private, local, reserved and non-global DNS answers before each request."""
+    try:
+        records = await asyncio.to_thread(
+            socket.getaddrinfo, host, port, type=socket.SOCK_STREAM
+        )
+    except OSError as exc:
+        raise ValueError("Source hostname could not be resolved.") from exc
+    addresses = {record[4][0].split("%", 1)[0] for record in records}
+    if not addresses:
+        raise ValueError("Source hostname has no address records.")
+    for address in addresses:
+        try:
+            parsed = ipaddress.ip_address(address)
+        except ValueError as exc:
+            raise ValueError("Source DNS returned an invalid address.") from exc
+        if not parsed.is_global:
+            raise ValueError("Source DNS resolved to a non-public IP address.")
+
+
 def _redirect_is_allowed(original_url: str, final_url: str) -> bool:
     original = urlparse(original_url)
     final = urlparse(final_url)
@@ -180,40 +230,70 @@ async def _fetch_one(client: httpx.AsyncClient, source) -> tuple[dict | None, di
         "error": None,
     })
     try:
-        async with client.stream("GET", source.url) as response:
-            status["http_status"] = response.status_code
-            status["final_url"] = str(response.url)
-            if response.status_code != 200:
-                raise ValueError(f"HTTP {response.status_code}")
-            status["fetch_succeeded"] = True
-            if not _redirect_is_allowed(source.url, str(response.url)):
-                raise ValueError("Redirect destination is outside the approved HTTPS government domain")
-            content_length = response.headers.get("content-length")
-            if content_length and int(content_length) > MAX_DOWNLOAD_BYTES:
-                raise ValueError(f"Download exceeded the {MAX_DOWNLOAD_BYTES} byte source limit")
-            chunks: list[bytes] = []
-            downloaded = 0
-            async for chunk in response.aiter_bytes():
-                downloaded += len(chunk)
-                if downloaded > MAX_DOWNLOAD_BYTES:
-                    raise ValueError(f"Download exceeded the {MAX_DOWNLOAD_BYTES} byte source limit")
-                chunks.append(chunk)
-            raw = b"".join(chunks)
-            content_type = response.headers.get("content-type", "").lower()
-            last_modified = response.headers.get("last-modified")
-            final_url = str(response.url)
+        original_url = _normalise_source_url(source.url)
+        current_url = original_url
+        raw = b""
+        content_type = ""
+        last_modified = None
+        for redirect_count in range(MAX_REDIRECTS + 1):
+            current_url = _normalise_source_url(current_url)
+            if not _redirect_is_allowed(original_url, current_url):
+                raise ValueError("Redirect destination is outside the approved HTTPS government domain.")
+            parsed = urlsplit(current_url)
+            await _resolve_public_host(parsed.hostname or "", parsed.port or 443)
+            async with client.stream(
+                "GET", current_url, follow_redirects=False
+            ) as response:
+                status["http_status"] = response.status_code
+                status["final_url"] = str(response.url)
+                if response.status_code in REDIRECT_CODES:
+                    if redirect_count >= MAX_REDIRECTS:
+                        raise ValueError("Source exceeded the redirect limit.")
+                    location = response.headers.get("location")
+                    if not location:
+                        raise ValueError("Source redirect has no location.")
+                    next_url = _normalise_source_url(urljoin(current_url, location))
+                    if not _redirect_is_allowed(original_url, next_url):
+                        raise ValueError("Redirect destination is outside the approved HTTPS government domain.")
+                    current_url = next_url
+                    continue
+                if response.status_code != 200:
+                    raise ValueError(f"HTTP {response.status_code}")
+                status["fetch_succeeded"] = True
+                content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                is_pdf = content_type == "application/pdf" or urlsplit(current_url).path.lower().endswith(".pdf")
+                if content_type not in {"text/html", "application/xhtml+xml", "application/pdf"} and not is_pdf:
+                    raise ValueError(f"Unsupported content type: {content_type or 'missing'}")
+                content_length = response.headers.get("content-length")
+                if content_length:
+                    try:
+                        if int(content_length) > MAX_DOWNLOAD_BYTES:
+                            raise ValueError(f"Download exceeded the {MAX_DOWNLOAD_BYTES} byte source limit")
+                    except ValueError as exc:
+                        if "Download exceeded" in str(exc):
+                            raise
+                        raise ValueError("Source has an invalid content-length header.") from exc
+                chunks: list[bytes] = []
+                downloaded = 0
+                async for chunk in response.aiter_bytes():
+                    downloaded += len(chunk)
+                    if downloaded > MAX_DOWNLOAD_BYTES:
+                        raise ValueError(f"Download exceeded the {MAX_DOWNLOAD_BYTES} byte source limit")
+                    chunks.append(chunk)
+                raw = b"".join(chunks)
+                last_modified = response.headers.get("last-modified")
+                status["final_url"] = current_url
+                break
+        else:
+            raise ValueError("Source redirect limit reached.")
 
-        is_pdf = "application/pdf" in content_type or urlparse(final_url).path.lower().endswith(".pdf")
-        metadata: dict[str, str] = (
-            {"last-modified": last_modified} if last_modified else {}
-        )
+        metadata: dict[str, str] = {"last-modified": last_modified} if last_modified else {}
+        is_pdf = content_type == "application/pdf" or urlsplit(current_url).path.lower().endswith(".pdf")
         if is_pdf:
             text, title = _extract_pdf(raw)
-        elif "text/html" in content_type or "application/xhtml" in content_type:
+        else:
             text, title = _extract_html(raw)
             metadata.update(_extract_html_metadata(raw))
-        else:
-            raise ValueError(f"Unsupported content type: {content_type or 'missing'}")
         if len(text) < 40:
             raise ValueError("Page fetched but no usable text could be extracted")
         fetched_at = datetime.now(timezone.utc).isoformat()
@@ -223,7 +303,7 @@ async def _fetch_one(client: httpx.AsyncClient, source) -> tuple[dict | None, di
             "title": title or source.title,
             "topic": source.title,
             "url": source.url,
-            "final_url": final_url,
+            "final_url": current_url,
             "content_type": content_type,
             "publication_date": None,
             "metadata": metadata,
@@ -260,8 +340,19 @@ async def refresh_sources(*, force: bool = True) -> dict:
             return {"refreshed": False, "reason": "cache is still fresh"}
         timeout = httpx.Timeout(12.0, connect=5.0)
         headers = {"User-Agent": USER_AGENT, "Accept": "text/html,application/pdf;q=0.9,*/*;q=0.5"}
-        async with httpx.AsyncClient(timeout=timeout, headers=headers, follow_redirects=True, max_redirects=5) as client:
-            results = await asyncio.gather(*(_fetch_one(client, source) for source in SOURCES))
+        async with httpx.AsyncClient(
+            timeout=timeout,
+            headers=headers,
+            follow_redirects=False,
+            trust_env=False,
+        ) as client:
+            semaphore = asyncio.Semaphore(MAX_FETCH_CONCURRENCY)
+
+            async def limited_fetch(source):
+                async with semaphore:
+                    return await _fetch_one(client, source)
+
+            results = await asyncio.gather(*(limited_fetch(source) for source in SOURCES))
         successes = 0
         for source, (page, status) in zip(SOURCES, results):
             if page is not None:

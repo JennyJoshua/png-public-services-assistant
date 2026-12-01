@@ -1,3 +1,12 @@
+def _mock_public_dns(monkeypatch):
+    from app import source_content
+
+    async def public_dns(host, port=443):
+        return None
+
+    monkeypatch.setattr(source_content, "_resolve_public_host", public_dns)
+
+
 import asyncio
 
 import httpx
@@ -47,7 +56,8 @@ def test_source_context_has_url_agency_and_fetch_date_and_is_bounded():
     assert "Official service information." in block
 
 
-def test_fetch_one_returns_clean_html_and_status():
+def test_fetch_one_returns_clean_html_and_status(monkeypatch):
+    _mock_public_dns(monkeypatch)
     source = SOURCES[0]
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -77,7 +87,8 @@ def test_fetch_one_returns_clean_html_and_status():
     assert status["text_chars"] > 40
 
 
-def test_fetch_one_supports_unregistered_mapped_instrument_urls():
+def test_fetch_one_supports_unregistered_mapped_instrument_urls(monkeypatch):
+    _mock_public_dns(monkeypatch)
     instrument = Source(
         institution="RTA",
         title="Mapped verification document",
@@ -107,7 +118,8 @@ def test_fetch_one_supports_unregistered_mapped_instrument_urls():
     assert status["fetch_succeeded"] is True
 
 
-def test_fetch_one_reports_no_text_without_throwing():
+def test_fetch_one_reports_no_text_without_throwing(monkeypatch):
+    _mock_public_dns(monkeypatch)
     source = SOURCES[0]
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -125,6 +137,7 @@ def test_fetch_one_reports_no_text_without_throwing():
 
 
 def test_fetch_one_stops_when_download_exceeds_configured_byte_limit(monkeypatch):
+    _mock_public_dns(monkeypatch)
     from app import source_content
 
     source = SOURCES[0]
@@ -299,3 +312,144 @@ def test_change_review_gate_is_not_cleared_by_same_old_content(monkeypatch):
     current_status = source_content.get_sources_status()["sources"][0]
     assert current_status["review_required"] is True
     assert current_status["candidate_content_hash"] == "a" * 64
+
+
+def test_source_fetch_rejects_private_dns_before_request(monkeypatch):
+    from app import source_content
+
+    async def private_dns(host, port=443):
+        raise ValueError("Source DNS resolved to a non-public IP address.")
+
+    monkeypatch.setattr(source_content, "_resolve_public_host", private_dns)
+    requested = []
+
+    def handler(request):
+        requested.append(str(request.url))
+        return httpx.Response(200, request=request, headers={"content-type": "text/html"}, text="<main>" + ("Public service information. " * 8) + "</main>")
+
+    source = SOURCES[0]
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await _fetch_one(client, source)
+
+    page, status = asyncio.run(run())
+    assert page is None
+    assert requested == []
+    assert "non-public IP" in status["error"]
+
+
+def test_source_fetch_rejects_private_redirect_before_following(monkeypatch):
+    _mock_public_dns(monkeypatch)
+    source = Source(institution="ICA", title="Passport", url="https://ica.gov.pg/passport")
+    requested = []
+
+    def handler(request):
+        requested.append(str(request.url))
+        return httpx.Response(302, request=request, headers={"location": "https://127.0.0.1/admin"})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await _fetch_one(client, source)
+
+    page, status = asyncio.run(run())
+    assert page is None
+    assert len(requested) == 1
+    assert "not globally routable" in status["error"]
+
+
+def test_source_fetch_rejects_non_government_redirect_before_following(monkeypatch):
+    _mock_public_dns(monkeypatch)
+    source = Source(institution="ICA", title="Passport", url="https://ica.gov.pg/passport")
+    requested = []
+
+    def handler(request):
+        requested.append(str(request.url))
+        return httpx.Response(302, request=request, headers={"location": "https://example.com/redirect"})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await _fetch_one(client, source)
+
+    page, status = asyncio.run(run())
+    assert page is None
+    assert len(requested) == 1
+    assert "outside the approved HTTPS government domain" in status["error"]
+
+
+def test_source_fetch_manually_follows_allowed_official_redirect(monkeypatch):
+    _mock_public_dns(monkeypatch)
+    source = Source(institution="ICA", title="Passport", url="https://ica.gov.pg/passport")
+
+    def handler(request):
+        if request.url.host == "ica.gov.pg":
+            return httpx.Response(302, request=request, headers={"location": "https://icsa.gov.pg/passport"})
+        body = "<html><body><main><h1>Passport</h1><p>" + ("Official passport application information. " * 8) + "</p></main></body></html>"
+        return httpx.Response(200, request=request, headers={"content-type": "text/html"}, text=body)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await _fetch_one(client, source)
+
+    page, status = asyncio.run(run())
+    assert page is not None
+    assert page["final_url"] == "https://icsa.gov.pg/passport"
+    assert status["usable_text"] is True
+
+
+def test_source_fetch_enforces_redirect_limit(monkeypatch):
+    _mock_public_dns(monkeypatch)
+    source = Source(institution="ICA", title="Passport", url="https://ica.gov.pg/passport")
+    requested = []
+
+    def handler(request):
+        requested.append(str(request.url))
+        return httpx.Response(302, request=request, headers={"location": f"/redirect-{len(requested)}"})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await _fetch_one(client, source)
+
+    page, status = asyncio.run(run())
+    assert page is None
+    assert len(requested) == 6
+    assert "redirect limit" in status["error"].lower()
+
+
+def test_refresh_limits_concurrent_source_fetches(monkeypatch):
+    from app import source_content
+
+    sources = tuple(SOURCES[:7])
+    monkeypatch.setattr(source_content, "SOURCES", sources)
+    monkeypatch.setattr(source_content, "MAX_FETCH_CONCURRENCY", 2)
+    monkeypatch.setattr(source_content, "_LAST_REFRESH", None)
+    monkeypatch.setattr(source_content, "_CACHE", {})
+    monkeypatch.setattr(source_content, "_STATUS", {})
+    active = 0
+    peak = 0
+
+    async def fake_fetch(client, source):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0.005)
+        active -= 1
+        page = {
+            "url": source.url, "text": "Official service information.",
+            "content_hash": "a" * 64,
+        }
+        status = {"last_success_at": "2026-12-01T00:00:00+00:00",
+                  "fetch_succeeded": True, "usable_text": True, "error": None}
+        return page, status
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+
+    monkeypatch.setattr(source_content, "_fetch_one", fake_fetch)
+    monkeypatch.setattr(source_content.httpx, "AsyncClient", lambda **kwargs: FakeClient())
+    result = asyncio.run(source_content.refresh_sources())
+    assert result["successful"] == len(sources)
+    assert peak <= 2
