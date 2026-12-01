@@ -208,3 +208,25 @@ def test_model_provider_bounds_concurrent_upstream_calls(monkeypatch):
     assert len(answers) == 6
     assert all(answer == "A verified answer [1]." for answer in answers)
     assert peak <= 2
+
+
+def test_model_metrics_count_successful_calls_without_exposing_credentials(monkeypatch):
+    import asyncio
+    from app import model_provider
+
+    monkeypatch.setenv("MODEL_API_KEY", "test-secret-key")
+    model_provider._MODEL_METRICS.update({key: 0 for key in model_provider._MODEL_METRICS})
+
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "Answer [1]."}}]},
+        )
+
+    _mock_provider(monkeypatch, handler)
+    result = asyncio.run(model_provider.generate_answer("Question", [], []))
+    metrics = model_provider.get_model_metrics()
+    assert result == "Answer [1]."
+    assert metrics["calls"] == 1
+    assert metrics["successes"] == 1
+    assert "test-secret-key" not in str(metrics)

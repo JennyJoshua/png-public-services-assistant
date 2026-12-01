@@ -93,3 +93,74 @@ def test_chat_endpoint_returns_controlled_busy_response(monkeypatch):
             semaphore.release()
 
     asyncio.run(run())
+
+
+def test_readiness_is_separate_from_liveness(monkeypatch):
+    from app import main
+
+    monkeypatch.setattr(main.app.state, "source_store_ready", False, raising=False)
+    assert client.get("/api/v1/health").status_code == 200
+    response = client.get("/api/v1/ready")
+    assert response.status_code == 503
+
+
+def test_readiness_reports_active_source_count_when_ready(monkeypatch):
+    from app import main
+
+    monkeypatch.setattr(main.app.state, "source_store_ready", True, raising=False)
+    monkeypatch.setattr(main.app.state, "active_source_count", 12, raising=False)
+    monkeypatch.setattr(main.app.state, "source_store_mode", "database", raising=False)
+    response = client.get("/api/v1/ready")
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ready",
+        "source_store_mode": "database",
+        "active_source_count": 12,
+    }
+
+
+def test_metrics_endpoint_requires_admin_token(monkeypatch):
+    from app import main
+
+    monkeypatch.setenv("SOURCES_STATUS_TOKEN", "test-admin-token")
+    response = client.get("/api/v1/metrics")
+    assert response.status_code == 401
+
+
+def test_metrics_endpoint_returns_aggregate_counts_without_source_details(monkeypatch):
+    from app import main
+
+    monkeypatch.setenv("SOURCES_STATUS_TOKEN", "test-admin-token")
+    monkeypatch.setattr(main, "get_sources_status", lambda: {
+        "sources": [
+            {"url": "https://private.example/path", "usable_text": True, "cached": True, "error": None},
+            {"url": "https://other.example/path", "usable_text": False, "cached": False, "error": "private provider response body"},
+        ]
+    })
+    monkeypatch.setattr(main, "get_model_metrics", lambda: {"calls": 3, "successes": 2})
+    response = client.get(
+        "/api/v1/metrics",
+        headers={"Authorization": "Bearer test-admin-token"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["sources"]["configured_count"] == 2
+    assert body["sources"]["usable_count"] == 1
+    assert body["sources"]["failed_count"] == 1
+    assert "private.example" not in response.text
+    assert "private provider response body" not in response.text
+    assert "test-admin-token" not in response.text
+
+
+def test_request_middleware_adds_request_id_and_records_aggregate_metrics():
+    from app.runtime_observability import runtime_metrics
+
+    runtime_metrics.reset()
+    response = client.get("/api/v1/health")
+    snapshot = runtime_metrics.snapshot()
+    assert response.status_code == 200
+    assert response.headers.get("X-Request-ID")
+    assert snapshot["request_count"] >= 1
+    assert snapshot["path_counts"]["/api/v1/health"] >= 1
+    assert snapshot["content_logged"] is False
+    assert snapshot["client_ips_logged"] is False

@@ -16,6 +16,24 @@ MAX_HISTORY_MESSAGES = 8
 MAX_EVIDENCE_CHARS = 7000
 MAX_ANSWER_CHARS = 12000
 MAX_CONCURRENT_MODEL_CALLS = 2
+_MODEL_METRICS_LOCK = Lock()
+_MODEL_METRICS = {
+    "calls": 0, "successes": 0, "rate_limited": 0,
+    "credential_errors": 0, "provider_errors": 0,
+    "timeouts": 0, "transport_errors": 0,
+    "invalid_json": 0, "invalid_responses": 0,
+    "busy_rejections": 0,
+}
+
+
+def _record_model_metric(name: str) -> None:
+    with _MODEL_METRICS_LOCK:
+        _MODEL_METRICS[name] = _MODEL_METRICS.get(name, 0) + 1
+
+
+def get_model_metrics() -> dict[str, int]:
+    with _MODEL_METRICS_LOCK:
+        return dict(_MODEL_METRICS)
 MODEL_SEMAPHORE_WAIT_SECONDS = 2.0
 _MODEL_SEMAPHORES: WeakKeyDictionary = WeakKeyDictionary()
 _MODEL_SEMAPHORE_LOCK = Lock()
@@ -118,7 +136,9 @@ async def generate_answer(
             semaphore.acquire(), timeout=MODEL_SEMAPHORE_WAIT_SECONDS
         )
     except TimeoutError as exc:
+        _record_model_metric("busy_rejections")
         raise ModelProviderError("The configured model provider is busy; please try again shortly.") from exc
+    _record_model_metric("calls")
     try:
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=8.0)) as client:
@@ -136,25 +156,32 @@ async def generate_answer(
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
             if status == 429:
+                _record_model_metric("rate_limited")
                 logger.warning("Model provider rate-limited the request (HTTP 429).")
                 reason = "rate-limited or free quota exhausted"
             elif status in {401, 403}:
+                _record_model_metric("credential_errors")
                 logger.error("Model provider rejected configured credentials (HTTP %s).", status)
                 reason = "configured credentials were rejected"
             elif status >= 500:
+                _record_model_metric("provider_errors")
                 logger.error("Model provider is unavailable (HTTP %s).", status)
                 reason = "temporarily unavailable"
             else:
+                _record_model_metric("provider_errors")
                 logger.error("Model provider rejected the request (HTTP %s).", status)
                 reason = "request rejected"
             raise ModelProviderError(f"The model provider returned HTTP {status} ({reason}).") from exc
         except httpx.TimeoutException as exc:
+            _record_model_metric("timeouts")
             logger.error("Model provider request timed out (%s).", type(exc).__name__)
             raise ModelProviderError("The model provider request timed out.") from exc
         except httpx.HTTPError as exc:
+            _record_model_metric("transport_errors")
             logger.error("Model provider transport failed (%s).", type(exc).__name__)
             raise ModelProviderError("The model provider network request failed.") from exc
         except ValueError as exc:
+            _record_model_metric("invalid_json")
             logger.error("Model provider returned invalid JSON.")
             raise ModelProviderError("The model provider returned invalid JSON.") from exc
     finally:
@@ -163,9 +190,12 @@ async def generate_answer(
     try:
         answer = data["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as exc:
+        _record_model_metric("invalid_responses")
         logger.error("Model provider response had an unexpected structure.")
         raise ModelProviderError("The model provider response had an unexpected format.") from exc
     if not isinstance(answer, str) or not answer.strip():
+        _record_model_metric("invalid_responses")
         logger.warning("Model provider returned empty answer content.")
         raise ModelProviderError("The model provider returned an empty answer.")
+    _record_model_metric("successes")
     return answer.strip()[:MAX_ANSWER_CHARS]

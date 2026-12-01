@@ -15,6 +15,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.rag import retrieve_answer
+from app.runtime_observability import runtime_metrics
+from app.model_provider import get_model_metrics
 from app.source_content import get_sources_status, refresh_loop, refresh_sources
 from app.source_store import (
     SourceStoreError,
@@ -32,6 +34,10 @@ app = FastAPI(
     docs_url="/api/docs",
     redoc_url=None,
 )
+app.state.source_store_ready = False
+app.state.active_source_count = 0
+app.state.source_store_mode = "uninitialised"
+app.state.started_at = None
 
 cors_origins = [
     origin.strip()
@@ -70,36 +76,75 @@ def _chat_semaphore() -> asyncio.Semaphore:
 
 @app.middleware("http")
 async def chat_rate_limit(request: Request, call_next):
-    if request.url.path == "/api/v1/chat":
-        content_length = request.headers.get("content-length")
-        if content_length:
-            try:
-                body_size = int(content_length)
-            except ValueError:
-                return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header."})
-            if body_size > MAX_CHAT_BODY_BYTES:
-                return JSONResponse(status_code=413, content={"detail": "Chat request body exceeds the allowed size."})
-        client_ip = request.client.host if request.client else "unknown"
-        now = time.monotonic()
-        bucket = _rate_buckets[client_ip]
-        while bucket and now - bucket[0] >= RATE_LIMIT_WINDOW_SECONDS:
-            bucket.popleft()
-        if len(bucket) >= RATE_LIMIT_REQUESTS:
-            return JSONResponse(
-                status_code=429,
-                content={"detail": "Too many requests. Please wait a minute and try again."},
-                headers={"Retry-After": str(RATE_LIMIT_WINDOW_SECONDS)},
-            )
-        bucket.append(now)
-        # Bound memory if many different client IPs visit the service.
-        if len(_rate_buckets) > RATE_LIMIT_BUCKET_LIMIT:
-            stale = [key for key, values in _rate_buckets.items() if not values or now - values[-1] >= RATE_LIMIT_WINDOW_SECONDS]
-            for key in stale:
-                _rate_buckets.pop(key, None)
-            while len(_rate_buckets) > RATE_LIMIT_BUCKET_LIMIT:
-                _rate_buckets.pop(next(iter(_rate_buckets)), None)
-    return await call_next(request)
-
+    started = time.monotonic()
+    request_id = uuid.uuid4().hex
+    request.state.request_id = request_id
+    status_code = 500
+    response = None
+    try:
+        if request.url.path == "/api/v1/chat":
+            content_length = request.headers.get("content-length")
+            if content_length:
+                try:
+                    body_size = int(content_length)
+                except ValueError:
+                    response = JSONResponse(
+                        status_code=400,
+                        content={"detail": "Invalid Content-Length header."},
+                    )
+                else:
+                    if body_size > MAX_CHAT_BODY_BYTES:
+                        response = JSONResponse(
+                            status_code=413,
+                            content={"detail": "Chat request body exceeds the allowed size."},
+                        )
+            if response is None:
+                client_ip = request.client.host if request.client else "unknown"
+                now = time.monotonic()
+                bucket = _rate_buckets[client_ip]
+                while bucket and now - bucket[0] >= RATE_LIMIT_WINDOW_SECONDS:
+                    bucket.popleft()
+                if len(bucket) >= RATE_LIMIT_REQUESTS:
+                    response = JSONResponse(
+                        status_code=429,
+                        content={"detail": "Too many requests. Please wait a minute and try again."},
+                        headers={"Retry-After": str(RATE_LIMIT_WINDOW_SECONDS)},
+                    )
+                else:
+                    bucket.append(now)
+                    # Bound memory if many different client IPs visit the service.
+                    if len(_rate_buckets) > RATE_LIMIT_BUCKET_LIMIT:
+                        stale = [
+                            key for key, values in _rate_buckets.items()
+                            if not values or now - values[-1] >= RATE_LIMIT_WINDOW_SECONDS
+                        ]
+                        for key in stale:
+                            _rate_buckets.pop(key, None)
+                        while len(_rate_buckets) > RATE_LIMIT_BUCKET_LIMIT:
+                            _rate_buckets.pop(next(iter(_rate_buckets)), None)
+        if response is None:
+            response = await call_next(request)
+        status_code = response.status_code
+        response.headers["X-Request-ID"] = request_id
+        return response
+    except Exception:
+        status_code = 500
+        logger.exception(
+            "Request failed; request_id=%s path=%s",
+            request_id,
+            request.url.path,
+        )
+        raise
+    finally:
+        duration_ms = (time.monotonic() - started) * 1000
+        runtime_metrics.record(request.url.path, status_code, duration_ms)
+        logger.info(
+            "Request completed; request_id=%s path=%s status=%s duration_ms=%.2f",
+            request_id,
+            request.url.path,
+            status_code,
+            duration_ms,
+        )
 
 class ConversationMessage(BaseModel):
     role: Literal["user", "assistant"]
@@ -113,29 +158,38 @@ class ChatRequest(BaseModel):
 
 @app.on_event("startup")
 async def start_source_refresh() -> None:
-    """Use durable approved versions when configured; otherwise warm the legacy cache."""
+    """Warm the selected source store and expose readiness separately from liveness."""
+    app.state.started_at = time.monotonic()
     try:
         use_database = database_source_store_enabled()
     except SourceStoreError:
+        app.state.source_store_mode = "database"
         logger.exception("Invalid source-store configuration; retrieval will fail closed.")
         return
 
     if use_database:
+        app.state.source_store_mode = "database"
         try:
             pages = await fetch_active_source_pages()
-            logger.info("Durable source store ready; %s active evidence pages available.", len(pages))
+            app.state.active_source_count = len(pages)
+            app.state.source_store_ready = bool(pages)
+            logger.info("Durable source store startup completed; active evidence pages=%s.", len(pages))
         except Exception:
-            # Keep the API available but fail closed: retrieval returns no evidence.
+            app.state.source_store_ready = False
+            app.state.active_source_count = 0
             logger.exception("Durable source store unavailable at startup; retrieval will fail closed.")
         return
 
+    app.state.source_store_mode = "memory"
     try:
-        await refresh_sources()
+        result = await refresh_sources()
+        app.state.active_source_count = int(result.get("cached", 0))
+        app.state.source_store_ready = app.state.active_source_count > 0
     except Exception:
-        # A source outage must never prevent the API from starting.
+        app.state.source_store_ready = False
+        app.state.active_source_count = 0
         logger.exception("Initial source refresh failed; starting API with the available cache.")
     app.state.source_refresh_task = asyncio.create_task(refresh_loop())
-
 
 @app.on_event("shutdown")
 async def stop_source_refresh() -> None:
@@ -151,6 +205,7 @@ async def stop_source_refresh() -> None:
 
 @app.get("/api/v1/health", tags=["system"])
 async def health() -> dict[str, str]:
+    """Liveness only; readiness is reported by /api/v1/ready."""
     return {
         "status": "ok",
         "service": "png-public-services-assistant-api",
@@ -158,16 +213,57 @@ async def health() -> dict[str, str]:
     }
 
 
-@app.get("/sources-status", tags=["admin"])
-async def sources_status(request: Request) -> dict:
+@app.get("/api/v1/ready", tags=["system"])
+async def readiness() -> dict:
+    if not getattr(app.state, "source_store_ready", False):
+        raise HTTPException(status_code=503, detail="The approved source store is not ready.")
+    return {
+        "status": "ready",
+        "source_store_mode": getattr(app.state, "source_store_mode", "unknown"),
+        "active_source_count": getattr(app.state, "active_source_count", 0),
+    }
+
+
+def _require_admin_token(request: Request) -> None:
     configured_token = os.getenv("SOURCES_STATUS_TOKEN", "").strip()
     if not configured_token:
-        raise HTTPException(status_code=503, detail="Source status endpoint is disabled until SOURCES_STATUS_TOKEN is configured.")
+        raise HTTPException(status_code=503, detail="Admin diagnostics are disabled until SOURCES_STATUS_TOKEN is configured.")
     supplied = request.headers.get("authorization", "")
     expected = f"Bearer {configured_token}"
     if not hmac.compare_digest(supplied, expected):
         raise HTTPException(status_code=401, detail="A valid bearer token is required.")
+
+
+@app.get("/sources-status", tags=["admin"])
+async def sources_status(request: Request) -> dict:
+    _require_admin_token(request)
     return get_sources_status()
+
+
+@app.get("/api/v1/metrics", tags=["admin"])
+async def metrics(request: Request) -> dict:
+    _require_admin_token(request)
+    source_status = get_sources_status()
+    source_rows = source_status.get("sources", [])
+    return {
+        "runtime": runtime_metrics.snapshot(),
+        "model": get_model_metrics(),
+        "sources": {
+            "configured_count": len(source_rows),
+            "usable_count": sum(bool(item.get("usable_text")) for item in source_rows),
+            "cached_count": sum(bool(item.get("cached")) for item in source_rows),
+            "failed_count": sum(bool(item.get("error")) for item in source_rows),
+            "review_required_count": sum(bool(item.get("review_required")) for item in source_rows),
+            "active_source_count_at_startup": getattr(app.state, "active_source_count", 0),
+        },
+        "service": {
+            "source_store_ready": getattr(app.state, "source_store_ready", False),
+            "source_store_mode": getattr(app.state, "source_store_mode", "unknown"),
+            "uptime_seconds": round(time.monotonic() - app.state.started_at, 2)
+            if getattr(app.state, "started_at", None) is not None else None,
+            "metrics_storage": "in_memory_only",
+        },
+    }
 
 
 @app.post("/api/v1/chat", tags=["chat"])
@@ -186,6 +282,6 @@ async def chat(request: ChatRequest) -> dict:
             request.question.strip(),
             [message.model_dump() for message in request.history],
         )
-        return {"request_id": str(uuid.uuid4()), **result}
+        return {"request_id": request.scope.get("state", {}).get("request_id", str(uuid.uuid4())), **result}
     finally:
         semaphore.release()
