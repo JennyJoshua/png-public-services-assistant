@@ -5,6 +5,8 @@ from typing import Any
 
 def _safe_code(value: Any) -> str:
     text = str(value or "").strip().lower()
+    if "://" in text or "?" in text or "@" in text:
+        return "untrusted_reason_omitted"
     text = re.sub(r"[^a-z0-9_.:-]+", "_", text)
     return text[:100] or "unspecified"
 
