@@ -182,3 +182,11 @@ def test_source_status_is_safe_when_database_mode_has_no_legacy_cache_rows(monke
     assert result["status_scope"] == "legacy_in_memory_fetch_status"
     assert result["sources"]
     assert all(item["status_available"] is False for item in result["sources"])
+
+
+def test_runtime_metrics_normalises_unrecognised_paths():
+    from app.runtime_observability import RuntimeMetrics
+
+    metrics = RuntimeMetrics()
+    metrics.record("/private/user@example.com/resource", 404, 1.0)
+    assert metrics.snapshot()["path_counts"] == {"/other": 1}

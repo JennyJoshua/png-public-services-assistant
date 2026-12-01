@@ -5,13 +5,23 @@ from collections import Counter
 from threading import Lock
 
 
+SAFE_PATHS = {
+    "/", "/api/v1/health", "/api/v1/ready", "/api/v1/chat",
+    "/api/v1/metrics", "/sources-status",
+}
+
+
+def safe_route_label(path: str) -> str:
+    return path if path in SAFE_PATHS else "/other"
+
+
 class RuntimeMetrics:
     def __init__(self) -> None:
         self._lock = Lock()
         self.reset()
 
     def reset(self) -> None:
-        with getattr(self, "_lock", Lock()):
+        with self._lock:
             self._request_count = 0
             self._error_count = 0
             self._rate_limited_count = 0
@@ -22,7 +32,7 @@ class RuntimeMetrics:
 
     def record(self, path: str, status_code: int, duration_ms: float) -> None:
         # Only endpoint paths are recorded; query strings, bodies and IPs are excluded.
-        safe_path = path if path.startswith("/") else "/other"
+        safe_path = safe_route_label(path)
         with self._lock:
             self._request_count += 1
             self._error_count += int(status_code >= 500)

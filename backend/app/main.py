@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.rag import retrieve_answer
-from app.runtime_observability import runtime_metrics
+from app.runtime_observability import runtime_metrics, safe_route_label
 from app.model_provider import get_model_metrics
 from app.source_content import get_sources_status, refresh_loop, refresh_sources
 from app.source_store import (
@@ -132,17 +132,18 @@ async def chat_rate_limit(request: Request, call_next):
         logger.error(
             "Request failed; request_id=%s path=%s error_type=%s",
             request_id,
-            request.url.path,
+            safe_route_label(request.url.path),
             type(exc).__name__,
         )
         raise
     finally:
         duration_ms = (time.monotonic() - started) * 1000
-        runtime_metrics.record(request.url.path, status_code, duration_ms)
+        route_label = safe_route_label(request.url.path)
+        runtime_metrics.record(route_label, status_code, duration_ms)
         logger.info(
             "Request completed; request_id=%s path=%s status=%s duration_ms=%.2f",
             request_id,
-            request.url.path,
+            route_label,
             status_code,
             duration_ms,
         )
@@ -297,6 +298,6 @@ async def chat(request: ChatRequest) -> dict:
             request.question.strip(),
             [message.model_dump() for message in request.history],
         )
-        return {"request_id": request.scope.get("state", {}).get("request_id", str(uuid.uuid4())), **result}
+        return {"request_id": getattr(request.state, "request_id", str(uuid.uuid4())), **result}
     finally:
         semaphore.release()
