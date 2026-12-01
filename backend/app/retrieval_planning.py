@@ -104,6 +104,19 @@ def _jurisdiction(value: str) -> str | None:
         ("fiji", "Fiji"),
         ("solomon islands", "Solomon Islands"),
         ("vanuatu", "Vanuatu"),
+        ("australia", "Australia"),
+        ("new zealand", "New Zealand"),
+        ("indonesia", "Indonesia"),
+        ("philippines", "Philippines"),
+        ("singapore", "Singapore"),
+        ("samoa", "Samoa"),
+        ("tonga", "Tonga"),
+        ("nauru", "Nauru"),
+        ("kiribati", "Kiribati"),
+        ("tuvalu", "Tuvalu"),
+        ("palau", "Palau"),
+        ("micronesia", "Micronesia"),
+        ("timor-leste", "Timor-Leste"),
     ):
         if re.search(rf"\b{re.escape(phrase)}\b", lowered):
             return label

@@ -222,3 +222,12 @@ def test_stale_evidence_fails_verification_and_falls_back(monkeypatch):
     assert result["answer_mode"] == "extractive"
     assert len(calls) == 2
     assert any("cited_source_is_stale_or_future_dated" in warning for warning in result["warnings"])
+
+def test_non_png_jurisdiction_is_out_of_scope_without_source_fetch(monkeypatch):
+    async def forbidden_fetch():
+        raise AssertionError("Out-of-scope jurisdiction must not start retrieval.")
+
+    monkeypatch.setattr(rag, "get_source_pages", forbidden_fetch)
+    result = asyncio.run(rag.retrieve_answer("What are the passport fees in Fiji?"))
+    assert result["citations"] == []
+    assert "scoped to papua new guinea" in result["answer"].lower()
