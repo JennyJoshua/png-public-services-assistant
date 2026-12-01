@@ -232,3 +232,22 @@ def test_non_png_jurisdiction_is_out_of_scope_without_source_fetch(monkeypatch):
     assert result["citations"] == []
     assert "scoped to papua new guinea" in result["answer"].lower()
     assert any("outside the configured png project scope" in warning.lower() for warning in result["warnings"])
+
+
+def test_missing_owner_prompt_uses_source_extract_fallback(monkeypatch):
+    async def pages():
+        return [active_page("National identity card registration applicants must attend the PNGCIR office.")]
+
+    def broken_prompt(sources_text):
+        raise rag.ModelProviderError("system prompt unavailable")
+
+    async def forbidden_answer(*args, **kwargs):
+        raise AssertionError("Model generation must not run without the owner prompt.")
+
+    monkeypatch.setattr(rag, "get_source_pages", pages)
+    monkeypatch.setattr(rag, "build_system_prompt", broken_prompt)
+    monkeypatch.setattr(rag, "generate_answer", forbidden_answer)
+    result = asyncio.run(rag.retrieve_answer("How do I apply for an NID?"))
+    assert result["answer_mode"] == "extractive"
+    assert result["citations"]
+    assert any("system prompt could not be loaded" in warning for warning in result["warnings"])
