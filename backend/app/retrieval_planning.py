@@ -98,9 +98,9 @@ def _expand_query(value: str) -> str:
 def _jurisdiction(value: str) -> str | None:
     lowered = value.lower()
     for phrase, label in (
+        ("gulf province", "Gulf Province, Papua New Guinea"),
         ("papua new guinea", "Papua New Guinea"),
         ("png", "Papua New Guinea"),
-        ("gulf province", "Gulf Province, Papua New Guinea"),
         ("fiji", "Fiji"),
         ("solomon islands", "Solomon Islands"),
         ("vanuatu", "Vanuatu"),

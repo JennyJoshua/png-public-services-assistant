@@ -377,6 +377,7 @@ def _partial_evidence_response(plan, sufficiency, evidence_by_subquestion) -> di
         "warnings": [
             "Evidence coverage is partial; model generation was skipped to avoid unsupported claims.",
             *[f"Evidence check: {reason}" for reason in sufficiency.reason_codes],
+            *[f"Evidence metadata: {warning}" for warning in sufficiency.warning_codes],
         ],
     }
 
