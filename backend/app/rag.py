@@ -488,7 +488,8 @@ async def retrieve_answer(question: str, history: list[dict] | None = None) -> d
     system_prompt = build_system_prompt(sources_text)
 
     warnings: list[str] = [
-        f"Evidence metadata: {warning}" for warning in sufficiency.warning_codes
+        *[f"Evidence check: {reason}" for reason in sufficiency.reason_codes],
+        *[f"Evidence metadata: {warning}" for warning in sufficiency.warning_codes],
     ]
     try:
         answer = await generate_answer(
