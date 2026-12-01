@@ -489,20 +489,25 @@ async def retrieve_answer(question: str, history: list[dict] | None = None) -> d
 
     citation_passages = build_citation_passage_map(final_records)
     sources_text = assemble_sources_block(available_pages, selected_urls)
-    system_prompt = build_system_prompt(sources_text)
-
     warnings: list[str] = [
         *[f"Evidence check: {reason}" for reason in sufficiency.reason_codes],
         *[f"Evidence metadata: {warning}" for warning in sufficiency.warning_codes],
     ]
     try:
+        system_prompt = build_system_prompt(sources_text)
+    except ModelProviderError as exc:
+        warnings.append(
+            f"The configured system prompt could not be loaded: {exc} Source excerpts are shown instead."
+        )
+        return _verified_extract_fallback(citations, evidence, warnings)
+    try:
         answer = await generate_answer(
             plan.original_question, evidence, history or [], system_prompt=system_prompt
         )
-    except ModelProviderError:
+    except ModelProviderError as exc:
         answer = None
         warnings.append(
-            "The configured AI model is temporarily unavailable. The response below uses source excerpts instead."
+            f"The configured AI model could not complete the request: {exc} Source excerpts are shown instead."
         )
 
     if answer is not None:

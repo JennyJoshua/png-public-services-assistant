@@ -4,6 +4,8 @@ import logging
 import os
 import time
 import uuid
+from threading import Lock
+from weakref import WeakKeyDictionary
 from collections import defaultdict, deque
 from typing import Literal
 
@@ -47,12 +49,36 @@ app.add_middleware(
 
 RATE_LIMIT_REQUESTS = 30
 RATE_LIMIT_WINDOW_SECONDS = 60
+RATE_LIMIT_BUCKET_LIMIT = 5000
+MAX_CHAT_BODY_BYTES = 40_000
+MAX_CONCURRENT_CHAT_REQUESTS = 8
+CHAT_QUEUE_TIMEOUT_SECONDS = 2.0
 _rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+_CHAT_SEMAPHORES: WeakKeyDictionary = WeakKeyDictionary()
+_CHAT_SEMAPHORE_LOCK = Lock()
+
+
+def _chat_semaphore() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    with _CHAT_SEMAPHORE_LOCK:
+        semaphore = _CHAT_SEMAPHORES.get(loop)
+        if semaphore is None:
+            semaphore = asyncio.Semaphore(MAX_CONCURRENT_CHAT_REQUESTS)
+            _CHAT_SEMAPHORES[loop] = semaphore
+        return semaphore
 
 
 @app.middleware("http")
 async def chat_rate_limit(request: Request, call_next):
     if request.url.path == "/api/v1/chat":
+        content_length = request.headers.get("content-length")
+        if content_length:
+            try:
+                body_size = int(content_length)
+            except ValueError:
+                return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header."})
+            if body_size > MAX_CHAT_BODY_BYTES:
+                return JSONResponse(status_code=413, content={"detail": "Chat request body exceeds the allowed size."})
         client_ip = request.client.host if request.client else "unknown"
         now = time.monotonic()
         bucket = _rate_buckets[client_ip]
@@ -66,10 +92,12 @@ async def chat_rate_limit(request: Request, call_next):
             )
         bucket.append(now)
         # Bound memory if many different client IPs visit the service.
-        if len(_rate_buckets) > 5000:
+        if len(_rate_buckets) > RATE_LIMIT_BUCKET_LIMIT:
             stale = [key for key, values in _rate_buckets.items() if not values or now - values[-1] >= RATE_LIMIT_WINDOW_SECONDS]
             for key in stale:
                 _rate_buckets.pop(key, None)
+            while len(_rate_buckets) > RATE_LIMIT_BUCKET_LIMIT:
+                _rate_buckets.pop(next(iter(_rate_buckets)), None)
     return await call_next(request)
 
 
@@ -144,8 +172,20 @@ async def sources_status(request: Request) -> dict:
 
 @app.post("/api/v1/chat", tags=["chat"])
 async def chat(request: ChatRequest) -> dict:
-    result = await retrieve_answer(
-        request.question.strip(),
-        [message.model_dump() for message in request.history],
-    )
-    return {"request_id": str(uuid.uuid4()), **result}
+    semaphore = _chat_semaphore()
+    try:
+        await asyncio.wait_for(semaphore.acquire(), timeout=CHAT_QUEUE_TIMEOUT_SECONDS)
+    except TimeoutError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="The assistant is busy. Please try again shortly.",
+            headers={"Retry-After": "2"},
+        ) from exc
+    try:
+        result = await retrieve_answer(
+            request.question.strip(),
+            [message.model_dump() for message in request.history],
+        )
+        return {"request_id": str(uuid.uuid4()), **result}
+    finally:
+        semaphore.release()
