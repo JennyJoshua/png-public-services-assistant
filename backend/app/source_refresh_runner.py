@@ -28,6 +28,7 @@ from app.source_content import USER_AGENT, _fetch_one
 from app.source_instrument_registry import VERIFICATION_PLANS
 from app.source_registry import SOURCES, Source
 from app.source_refresh_report import build_refresh_report
+from app.source_exception_policy import classify_fetch_failure, permanent_recheck_delay, retry_delay_for_attempt, severity_for_attempt
 from app.source_store import SourceStoreError, get_source_pool
 
 logger = logging.getLogger(__name__)
@@ -287,57 +288,44 @@ async def _load_due_sources(pool: Any) -> list[dict[str, Any]]:
 
 
 async def _upsert_exception(
-    cursor: Any,
-    *,
-    source_id: Any,
-    version_id: Any | None,
-    run_id: Any,
-    category: str,
-    details: dict[str, Any],
-    now: datetime,
-) -> None:
-    await cursor.execute(
-        """
-        select id, attempt_count
-        from private.source_exceptions
-        where source_id = %s
-          and category = %s
+    cursor: Any, *, source_id: Any, version_id: Any | None, run_id: Any,
+    category: str, details: dict[str, Any], now: datetime,
+    retryable: bool = True, backoff: bool = False, severity: str = "warning",
+) -> dict[str, Any]:
+    await cursor.execute("""
+        select id, attempt_count from private.source_exceptions
+        where source_id = %s and category = %s
           and status in ('open', 'retrying')
-        order by first_seen_at desc
-        limit 1
-        for update
-        """,
-        (source_id, category),
-    )
+        order by first_seen_at desc limit 1 for update
+    """, (source_id, category))
     existing = await cursor.fetchone()
+    attempts = int(existing["attempt_count"]) + 1 if existing else 1
+    delay = retry_delay_for_attempt(attempts) if backoff else RETRY_INTERVAL
+    retry_at = now + delay if retryable else None
+    exception_status = "retrying" if retryable else "open"
     if existing:
-        await cursor.execute(
-            """
+        await cursor.execute("""
             update private.source_exceptions
-            set version_id = %s,
-                refresh_run_id = %s,
-                status = 'retrying',
-                attempt_count = attempt_count + 1,
-                next_retry_at = %s,
-                details = %s,
-                last_seen_at = %s
-            where id = %s
-            """,
-            (version_id, run_id, now + RETRY_INTERVAL, Jsonb(details), now, existing["id"]),
-        )
+            set version_id = %s, refresh_run_id = %s, status = %s, severity = %s,
+                attempt_count = attempt_count + 1, next_retry_at = %s,
+                details = %s, last_seen_at = %s where id = %s
+        """, (version_id, run_id, exception_status, severity, retry_at, Jsonb(details), now, existing["id"]))
     else:
-        await cursor.execute(
-            """
+        await cursor.execute("""
             insert into private.source_exceptions
-                (source_id, version_id, refresh_run_id, category, severity,
-                 status, attempt_count, next_retry_at, details, first_seen_at, last_seen_at)
-            values (%s, %s, %s, %s, 'warning', 'retrying', 1, %s, %s, %s, %s)
-            """,
-            (
-                source_id, version_id, run_id, category, now + RETRY_INTERVAL,
-                Jsonb(details), now, now,
-            ),
-        )
+                (source_id, version_id, refresh_run_id, category, severity, status,
+                 attempt_count, next_retry_at, details, first_seen_at, last_seen_at)
+            values (%s, %s, %s, %s, %s, %s, 1, %s, %s, %s, %s)
+        """, (source_id, version_id, run_id, category, severity, exception_status, retry_at, Jsonb(details), now, now))
+    return {"attempt_count": attempts, "next_retry_at": retry_at, "status": exception_status, "severity": severity}
+
+
+async def _resolve_exception_category(cursor: Any, source_id: Any, category: str, now: datetime) -> None:
+    await cursor.execute("""
+        update private.source_exceptions
+        set status = 'resolved', resolved_at = %s, last_seen_at = %s
+        where source_id = %s and category = %s and status in ('open', 'retrying')
+    """, (now, now, source_id, category))
 
 
 async def _resolve_exceptions(cursor: Any, source_id: Any, now: datetime) -> None:
@@ -351,48 +339,34 @@ async def _resolve_exceptions(cursor: Any, source_id: Any, now: datetime) -> Non
     )
 
 
-async def _record_fetch_failure(
-    pool: Any,
-    *,
-    source_row: dict[str, Any],
-    run_id: Any,
-    status: dict[str, Any],
-) -> None:
+async def _record_fetch_failure(pool: Any, *, source_row: dict[str, Any], run_id: Any, status: dict[str, Any]) -> dict[str, Any]:
     now = _utc_now()
     source_id = source_row["source_id"]
     error = str(status.get("error") or "source fetch failed")[:240]
+    policy = classify_fetch_failure(status)
     async with pool.connection(timeout=10) as connection:
         async with connection.transaction():
             async with connection.cursor(row_factory=dict_row) as cursor:
-                await cursor.execute(
-                    """
-                    update private.source_registry
-                    set last_attempt_at = %s, next_refresh_at = %s, updated_at = %s
-                    where id = %s
-                    """,
-                    (now, now + RETRY_INTERVAL, now, source_id),
-                )
-                await cursor.execute(
-                    """
-                    insert into private.source_refresh_results
-                        (refresh_run_id, source_id, outcome, http_status,
-                         final_url, error_code, error_message)
-                    values (%s, %s, 'fetch_failed', %s, %s, 'fetch_failed', %s)
-                    """,
-                    (
-                        run_id, source_id, status.get("http_status"),
-                        status.get("final_url"), error,
-                    ),
-                )
-                await _upsert_exception(
-                    cursor,
-                    source_id=source_id,
-                    version_id=None,
-                    run_id=run_id,
+                exception = await _upsert_exception(
+                    cursor, source_id=source_id, version_id=None, run_id=run_id,
                     category="fetch_failed",
-                    details={"error": error, "http_status": status.get("http_status")},
-                    now=now,
+                    details={"error": error, "http_status": status.get("http_status"), "reason_code": policy.reason_code, "retryable": policy.retryable},
+                    now=now, retryable=policy.retryable, backoff=policy.retryable, severity=policy.severity,
                 )
+                next_refresh = exception["next_retry_at"] if policy.retryable else now + permanent_recheck_delay()
+                severity = severity_for_attempt(exception["attempt_count"], retryable=policy.retryable)
+                if severity != exception["severity"]:
+                    await cursor.execute("update private.source_exceptions set severity = %s where source_id = %s and category = 'fetch_failed' and status in ('open', 'retrying')", (severity, source_id))
+                await cursor.execute("""
+                    update private.source_registry
+                    set last_attempt_at = %s, next_refresh_at = %s, updated_at = %s where id = %s
+                """, (now, next_refresh, now, source_id))
+                await cursor.execute("""
+                    insert into private.source_refresh_results
+                        (refresh_run_id, source_id, outcome, http_status, final_url, error_code, error_message)
+                    values (%s, %s, 'fetch_failed', %s, %s, %s, %s)
+                """, (run_id, source_id, status.get("http_status"), status.get("final_url"), policy.reason_code, error))
+                return {**exception, "retryable": policy.retryable, "reason_code": policy.reason_code, "severity": severity, "next_refresh_at": next_refresh}
 
 
 async def _persist_assessment(
@@ -428,6 +402,8 @@ async def _persist_assessment(
                 if current is None:
                     raise SourceStoreError("A registered source disappeared during assessment.")
 
+                # Resolve the fetch fault independently; assessment may still hold content.
+                await _resolve_exception_category(cursor, source_id, "fetch_failed", now)
                 active_version_id = current["active_version_id"]
                 if source_row.get("active_content_sha256") == content_hash and active_version_id:
                     version_id = active_version_id
@@ -692,6 +668,8 @@ async def run_source_refresh(
         "excluded_count": 0,
         "failure_count": 0,
         "unchanged_count": 0,
+        "retry_scheduled_count": 0,
+        "persistent_failure_count": 0,
     }
 
     items: list[dict[str, Any]] = []
@@ -737,10 +715,14 @@ async def run_source_refresh(
         for (source_row, source), (page, fetch_status) in zip(due, fetched):
             if page is None:
                 counts["failure_count"] += 1
-                await _record_fetch_failure(
+                failure = await _record_fetch_failure(
                     pool, source_row=source_row, run_id=run_id, status=fetch_status
                 )
-                items.append({"source_key": source_row["source_key"], "outcome": "fetch_failed", "reasons": ["source_fetch_failed"], "http_status": fetch_status.get("http_status")})
+                if failure["retryable"]:
+                    counts["retry_scheduled_count"] += 1
+                else:
+                    counts["persistent_failure_count"] += 1
+                items.append({"source_key": source_row["source_key"], "outcome": "fetch_failed", "reasons": [failure["reason_code"]], "http_status": fetch_status.get("http_status"), "retryable": failure["retryable"], "attempt_count": failure["attempt_count"], "severity": failure["severity"]})
                 continue
 
             counts["fetched_count"] += 1

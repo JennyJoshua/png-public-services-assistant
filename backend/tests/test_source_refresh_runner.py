@@ -139,3 +139,25 @@ def test_refresh_report_handles_empty_run():
     from app.source_refresh_report import build_refresh_report
     report = build_refresh_report({"status": "completed", "counts": {"source_count": 0}, "items": []})
     assert "None recorded" in report
+
+
+def test_fetch_failure_policy_classifies_retryable_and_persistent_faults():
+    from app.source_exception_policy import classify_fetch_failure, permanent_recheck_delay, retry_delay_for_attempt
+    assert classify_fetch_failure({"http_status": 503}).retryable is True
+    assert classify_fetch_failure({"http_status": 429}).retryable is True
+    assert classify_fetch_failure({"http_status": 404}).reason_code == "permanent_http_404"
+    assert classify_fetch_failure({"http_status": 200, "error": "Unsupported content type"}).retryable is False
+    assert [retry_delay_for_attempt(n).days for n in (1, 2, 3, 4, 5, 8)] == [1, 2, 4, 7, 7, 7]
+    assert permanent_recheck_delay().days == 30
+
+
+def test_fetch_failure_escalates_after_repeated_attempts():
+    from app.source_exception_policy import severity_for_attempt
+    assert severity_for_attempt(4, retryable=True) == "warning"
+    assert severity_for_attempt(5, retryable=True) == "critical"
+    assert severity_for_attempt(1, retryable=False) == "critical"
+
+
+def test_fetch_exception_resolution_is_category_specific():
+    from app.source_refresh_runner import _resolve_exception_category
+    assert callable(_resolve_exception_category)

@@ -94,3 +94,22 @@ candidate, so repeated refreshes cannot silently redefine the baseline.
 ## Automated exception reporting
 
 Each scheduled or manually dispatched run writes a concise GitHub Actions job summary with totals for due, fetched, activated, unchanged, held, excluded, and failed sources. Exceptions are listed by configured source key, outcome, change-impact category, and bounded reason codes. HTTP status is included when available. The report excludes fetched page text, excerpts, raw URLs, and raw fetch error messages; detailed evidence remains in private audit records. Routine outcomes are counted but do not create a human-review task. Exceptions remain retryable under the existing refresh policy. Reporting does not approve or activate sources.
+
+
+## Automated exception recovery
+
+Fetch failures are classified deterministically. Temporary network errors and
+HTTP 408/425/429/5xx responses receive exponential retry delays of 1, 2, 4,
+then 7 days (capped). Repeated failures escalate to critical severity after
+five attempts but remain automatically retryable.
+
+Persistent HTTP 4xx responses (except 408/425/429), unsupported content, and
+unusable extracted content are not retried daily. They remain visible as open
+critical exceptions and receive a low-frequency automatic recheck after 30 days.
+This is periodic revalidation, not permanent suppression.
+
+When a later fetch succeeds, its fetch-failure exception is resolved immediately,
+even if the new content is still held by source assessment. Assessment exceptions
+remain independent and are only resolved by the existing successful activation
+or unchanged-accepted-version path. Existing activation hard gates are unchanged.
+This batch requires no schema migration and does not change live RAG retrieval.
