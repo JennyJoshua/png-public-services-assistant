@@ -187,3 +187,20 @@ The monitor reads existing private tables and emits at most 25 ranked sources
 in the Actions summary. It creates no new records, schema, secrets, approval
 tasks, or state changes. Existing source gates, retry behaviour, active-version
 pointers, and live retrieval are unchanged.
+
+
+## Automated source-risk remediation guidance
+
+The daily read-only governance report now translates open exception categories and
+controlled failure reason codes into deterministic next-step recommendations.
+Transient fetch failures are directed to the existing scheduled retry; persistent
+HTTP/content failures remain open for the existing monthly recheck. Assessment
+holds and exclusions remain blocked and are reassessed only through the existing
+source-assessment gates. Conflict-related holds explicitly remain blocked until
+official-document evidence resolves the conflict.
+
+These are recommendations, not new remediation jobs. The monitor does not execute
+retries, change retry dates, resolve exceptions, approve sources, change source
+status, alter active-version pointers, or change live retrieval. Risk scores only
+order diagnostic attention. No schema migration, new secret, or Render deployment
+is required.
