@@ -78,7 +78,7 @@ def test_http_provider_failures_are_logged_without_secrets(monkeypatch, caplog, 
         return httpx.Response(status_code, text="private provider response body")
 
     _mock_provider(monkeypatch, handler)
-    with caplog.at_level(logging.ERROR, logger="app.model_provider"):
+    with caplog.at_level(logging.WARNING, logger="app.model_provider"):
         with pytest.raises(ModelProviderError, match=f"HTTP {status_code}"):
             asyncio.run(generate_answer("Hello", [], []))
 
