@@ -39,17 +39,13 @@ jobs:
         run: |
           if [ -z "$SUPABASE_DATABASE_URL" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::SUPABASE_DATABASE_URL is not configured. Refresh safely skipped."
-            {
-              echo "## Source registry refresh"
-              echo ""
-              echo "Skipped: repository secret SUPABASE_DATABASE_URL has not been configured."
-            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::SUPABASE_DATABASE_URL is not configured; monitoring cannot run."
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Fetch, assess, and persist source versions
+        id: refresh
         if: steps.credentials.outputs.configured == 'true'
         working-directory: backend
         env:
@@ -61,6 +57,7 @@ jobs:
         run: python -m app.source_refresh_runner
 
       - name: Analyse source-governance trends
+        id: governance
         if: steps.credentials.outputs.configured == 'true'
         working-directory: backend
         env:
@@ -69,9 +66,33 @@ jobs:
         run: python -m app.source_governance_intelligence
 
       - name: Monitor source freshness and expiry
+        id: freshness
         if: steps.credentials.outputs.configured == 'true'
         working-directory: backend
         env:
           SUPABASE_DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL }}
           SOURCE_STORE_MODE: database
         run: python -m app.source_freshness_monitor
+
+      - name: Publish consolidated monitoring health
+        if: always()
+        working-directory: backend
+        env:
+          CREDENTIALS_CONFIGURED: ${{ steps.credentials.outputs.configured }}
+          REFRESH_OUTCOME: ${{ steps.refresh.outcome }}
+          GOVERNANCE_OUTCOME: ${{ steps.governance.outcome }}
+          FRESHNESS_OUTCOME: ${{ steps.freshness.outcome }}
+          REFRESH_STATUS: ${{ steps.refresh.outputs.refresh_status }}
+          REFRESH_FAILURE_COUNT: ${{ steps.refresh.outputs.refresh_failure_count }}
+          REFRESH_HELD_COUNT: ${{ steps.refresh.outputs.refresh_held_count }}
+          REFRESH_EXCLUDED_COUNT: ${{ steps.refresh.outputs.refresh_excluded_count }}
+          REFRESH_ACTIVATED_COUNT: ${{ steps.refresh.outputs.refresh_activated_count }}
+          REFRESH_RECOVERED_EXCEPTION_COUNT: ${{ steps.refresh.outputs.refresh_recovered_exception_count }}
+          FRESHNESS_MONITORED_COUNT: ${{ steps.freshness.outputs.freshness_monitored_count }}
+          FRESHNESS_FLAGGED_SOURCE_COUNT: ${{ steps.freshness.outputs.freshness_flagged_source_count }}
+          FRESHNESS_FLAG_COUNT: ${{ steps.freshness.outputs.freshness_flag_count }}
+          GOVERNANCE_INTEGRITY_STATUS: ${{ steps.governance.outputs.governance_integrity_status }}
+          GOVERNANCE_HIGH_PRIORITY_COUNT: ${{ steps.governance.outputs.governance_high_priority_count }}
+          GOVERNANCE_ELEVATED_PRIORITY_COUNT: ${{ steps.governance.outputs.governance_elevated_priority_count }}
+          GOVERNANCE_WATCH_PRIORITY_COUNT: ${{ steps.governance.outputs.governance_watch_priority_count }}
+        run: python -m app.source_monitoring_health

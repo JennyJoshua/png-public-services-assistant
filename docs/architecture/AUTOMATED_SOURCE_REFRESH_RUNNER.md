@@ -211,3 +211,23 @@ is required.
 The daily governance intelligence query now returns a matching-row count alongside each bounded 5,000-row sample. Its report compares sampled and matching counts, flags truncated streams, missing required metadata, invalid timestamps, and inconsistent exception lifecycle fields or attempt counts. The report marks integrity as degraded when any such condition is found, so an incomplete sample cannot be mistaken for a complete governance picture.
 
 The monitor remains read-only. It does not repair records, change source status, resolve exceptions, approve sources, alter retry schedules, or change retrieval. A database/query failure still fails the monitoring job rather than publishing a false healthy report. The checks are deterministic and covered by unit tests.
+
+
+## Consolidated monitoring alerts and failure visibility
+
+The daily workflow publishes one consolidated health section after the refresh,
+freshness and governance monitors. It distinguishes healthy, warning, failed
+and incomplete outcomes. Warnings are raised for partial source refreshes,
+freshness flags, degraded governance-data integrity, and high/elevated risk
+priorities. Failed or skipped required monitors, missing required outputs, or
+an unconfigured database secret produce failed/incomplete outcomes rather than
+a false healthy report.
+
+Source holds, exclusions, fetch failures, freshness flags and risk priorities
+are operational warnings; they do not by themselves fail the workflow or
+change source approval. An execution failure or incomplete monitoring result
+does fail the workflow. Each monitor exports only scalar status/count outputs.
+The consolidated report contains no raw URLs, page content, credentials, or
+database diagnostics. The final summary step runs even when an earlier monitor
+fails. No external notification service, new secret, database migration,
+source-state mutation, or live retrieval change is introduced.
