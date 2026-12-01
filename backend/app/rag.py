@@ -499,10 +499,10 @@ async def retrieve_answer(question: str, history: list[dict] | None = None) -> d
         answer = await generate_answer(
             plan.original_question, evidence, history or [], system_prompt=system_prompt
         )
-    except ModelProviderError:
+    except ModelProviderError as exc:
         answer = None
         warnings.append(
-            "The configured AI model is temporarily unavailable. The response below uses source excerpts instead."
+            f"The configured AI model could not complete the request: {exc} Source excerpts are shown instead."
         )
 
     if answer is not None:

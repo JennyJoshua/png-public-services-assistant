@@ -1,5 +1,8 @@
 """OpenAI-compatible chat-model adapter; Groq is the initial provider."""
 import logging
+import asyncio
+from threading import Lock
+from weakref import WeakKeyDictionary
 import os
 from pathlib import Path
 
@@ -12,6 +15,20 @@ logger = logging.getLogger(__name__)
 MAX_HISTORY_MESSAGES = 8
 MAX_EVIDENCE_CHARS = 7000
 MAX_ANSWER_CHARS = 12000
+MAX_CONCURRENT_MODEL_CALLS = 2
+MODEL_SEMAPHORE_WAIT_SECONDS = 2.0
+_MODEL_SEMAPHORES: WeakKeyDictionary = WeakKeyDictionary()
+_MODEL_SEMAPHORE_LOCK = Lock()
+
+
+def _model_semaphore() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    with _MODEL_SEMAPHORE_LOCK:
+        semaphore = _MODEL_SEMAPHORES.get(loop)
+        if semaphore is None:
+            semaphore = asyncio.Semaphore(MAX_CONCURRENT_MODEL_CALLS)
+            _MODEL_SEMAPHORES[loop] = semaphore
+        return semaphore
 DEFAULT_MODEL_API_BASE_URL = "https://api.groq.com/openai/v1"
 DEFAULT_MODEL_NAME = "openai/gpt-oss-20b"
 PROMPT_PATH = Path(__file__).resolve().parents[1] / "system-prompt.md"
@@ -95,32 +112,53 @@ async def generate_answer(
         "temperature": 0.1,
         "max_tokens": 900,
     }
+    semaphore = _model_semaphore()
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=8.0)) as client:
-            response = await client.post(
-                f"{base_url}/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                    "Accept": "application/json",
-                },
-                json=payload,
-            )
-            response.raise_for_status()
-            data = response.json()
-    except httpx.HTTPStatusError as exc:
-        status = exc.response.status_code
-        logger.error("Model provider rejected the request (HTTP %s).", status)
-        raise ModelProviderError(f"The model provider returned HTTP {status}.") from exc
-    except httpx.TimeoutException as exc:
-        logger.error("Model provider request timed out (%s).", type(exc).__name__)
-        raise ModelProviderError("The model provider request timed out.") from exc
-    except httpx.HTTPError as exc:
-        logger.error("Model provider transport failed (%s).", type(exc).__name__)
-        raise ModelProviderError("The model provider network request failed.") from exc
-    except ValueError as exc:
-        logger.error("Model provider returned invalid JSON.")
-        raise ModelProviderError("The model provider returned invalid JSON.") from exc
+        await asyncio.wait_for(
+            semaphore.acquire(), timeout=MODEL_SEMAPHORE_WAIT_SECONDS
+        )
+    except TimeoutError as exc:
+        raise ModelProviderError("The configured model provider is busy; please try again shortly.") from exc
+    try:
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=8.0)) as client:
+                response = await client.post(
+                    f"{base_url}/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                        "Accept": "application/json",
+                    },
+                    json=payload,
+                )
+                response.raise_for_status()
+                data = response.json()
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status == 429:
+                logger.warning("Model provider rate-limited the request (HTTP 429).")
+                reason = "rate-limited or free quota exhausted"
+            elif status in {401, 403}:
+                logger.error("Model provider rejected configured credentials (HTTP %s).", status)
+                reason = "configured credentials were rejected"
+            elif status >= 500:
+                logger.error("Model provider is unavailable (HTTP %s).", status)
+                reason = "temporarily unavailable"
+            else:
+                logger.error("Model provider rejected the request (HTTP %s).", status)
+                reason = "request rejected"
+            raise ModelProviderError(f"The model provider returned HTTP {status} ({reason}).") from exc
+        except httpx.TimeoutException as exc:
+            logger.error("Model provider request timed out (%s).", type(exc).__name__)
+            raise ModelProviderError("The model provider request timed out.") from exc
+        except httpx.HTTPError as exc:
+            logger.error("Model provider transport failed (%s).", type(exc).__name__)
+            raise ModelProviderError("The model provider network request failed.") from exc
+        except ValueError as exc:
+            logger.error("Model provider returned invalid JSON.")
+            raise ModelProviderError("The model provider returned invalid JSON.") from exc
+    finally:
+        semaphore.release()
 
     try:
         answer = data["choices"][0]["message"]["content"]

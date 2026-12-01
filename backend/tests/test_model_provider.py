@@ -160,3 +160,51 @@ def test_custom_system_prompt_is_sent_without_duplicate_excerpt_block() -> None:
     )
     assert messages[0]["content"] == "Owner prompt with official source text."
     assert messages[1]["content"] == "Question: How do I apply?"
+
+
+def test_model_provider_bounds_concurrent_upstream_calls(monkeypatch):
+    import asyncio
+    from app import model_provider
+
+    monkeypatch.setenv("MODEL_API_KEY", "test-secret-key")
+    monkeypatch.setattr(model_provider, "MAX_CONCURRENT_MODEL_CALLS", 2)
+    active = 0
+    peak = 0
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"content": "A verified answer [1]."}}]}
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, *args, **kwargs):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            await asyncio.sleep(0.01)
+            active -= 1
+            return FakeResponse()
+
+    monkeypatch.setattr(model_provider.httpx, "AsyncClient", FakeClient)
+
+    async def run():
+        return await asyncio.gather(*(
+            model_provider.generate_answer("Question", [], [])
+            for _ in range(6)
+        ))
+
+    answers = asyncio.run(run())
+    assert len(answers) == 6
+    assert all(answer == "A verified answer [1]." for answer in answers)
+    assert peak <= 2
