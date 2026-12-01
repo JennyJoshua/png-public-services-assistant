@@ -8,10 +8,10 @@ from psycopg.rows import dict_row
 from app.source_store import close_source_store, get_source_pool
 WINDOW_DAYS=90
 QUERIES=(
-"""select id,status,started_at from private.source_refresh_runs where started_at >= now()-interval '90 days' order by started_at desc limit 5000""",
-"""select r.source_key,r.source_class,r.status as registry_status,x.outcome,x.created_at,x.error_code from private.source_refresh_results x join private.source_registry r on r.id=x.source_id where x.created_at >= now()-interval '90 days' order by x.created_at desc limit 5000""",
-"""select r.source_key,r.source_class,r.status as registry_status,e.category,e.severity,e.status as exception_status,e.attempt_count,e.first_seen_at,e.last_seen_at,e.resolved_at,e.details from private.source_exceptions e join private.source_registry r on r.id=e.source_id where e.first_seen_at >= now()-interval '90 days' or e.status in ('open','retrying') order by e.last_seen_at desc limit 5000""",
-"""select r.source_key,r.source_class,r.status as registry_status,d.action,d.decided_at,d.reasons,d.assessment_input from private.source_assessment_decisions d join private.source_registry r on r.id=d.source_id where d.decided_at >= now()-interval '90 days' order by d.decided_at desc limit 5000"""
+"""select count(*) over() as total_matching_count, id,status,started_at from private.source_refresh_runs where started_at >= now()-interval '90 days' order by started_at desc limit 5000""",
+"""select count(*) over() as total_matching_count, r.source_key,r.source_class,r.status as registry_status,x.outcome,x.created_at,x.error_code from private.source_refresh_results x join private.source_registry r on r.id=x.source_id where x.created_at >= now()-interval '90 days' order by x.created_at desc limit 5000""",
+"""select count(*) over() as total_matching_count, r.source_key,r.source_class,r.status as registry_status,e.category,e.severity,e.status as exception_status,e.attempt_count,e.first_seen_at,e.last_seen_at,e.resolved_at,e.details from private.source_exceptions e join private.source_registry r on r.id=e.source_id where e.first_seen_at >= now()-interval '90 days' or e.status in ('open','retrying') order by e.last_seen_at desc limit 5000""",
+"""select count(*) over() as total_matching_count, r.source_key,r.source_class,r.status as registry_status,d.action,d.decided_at,d.reasons,d.assessment_input from private.source_assessment_decisions d join private.source_registry r on r.id=d.source_id where d.decided_at >= now()-interval '90 days' order by d.decided_at desc limit 5000"""
 )
 def _dt(value:Any)->datetime|None:
     if isinstance(value,datetime): return value.astimezone(timezone.utc) if value.tzinfo is not None and value.utcoffset() is not None else None
@@ -89,6 +89,28 @@ def build_remediation_recommendations(*,source_metrics:dict[str,dict],risk_prior
         recommendations.append({"source_key":priority["source_key"],"priority":priority["priority"],"score":priority["score"],"open_exception_count":priority["open_exception_count"],"actions":actions,"automatic_state_change":False})
     return recommendations
 
+def assess_governance_data_integrity(*,runs:list[dict],results:list[dict],exceptions:list[dict],decisions:list[dict])->dict[str,Any]:
+    streams={'runs':runs,'results':results,'exceptions':exceptions,'decisions':decisions}
+    required={'runs':('id','status','started_at','total_matching_count'),'results':('source_key','outcome','created_at','total_matching_count'),'exceptions':('source_key','category','severity','exception_status','first_seen_at','attempt_count','total_matching_count'),'decisions':('source_key','action','decided_at','total_matching_count')}
+    sampled={}; totals={}; missing={}; flags=[]
+    for name,rows in streams.items():
+        sampled[name]=len(rows); totals[name]=max((max(0,int(row.get('total_matching_count') or 0)) for row in rows),default=0)
+        absent=sorted({field for row in rows for field in required[name] if field not in row or row.get(field) is None})
+        if absent: missing[name]=absent; flags.append({'code':'required_metadata_missing','stream':name,'fields':absent})
+        if totals[name]>sampled[name]: flags.append({'code':'sample_truncated','stream':name,'sampled':sampled[name],'total':totals[name]})
+        time_fields={'runs':('started_at',),'results':('created_at',),'exceptions':('first_seen_at','last_seen_at'),'decisions':('decided_at',)}[name]
+        for index,row in enumerate(rows):
+            for field in time_fields:
+                if row.get(field) is not None and _dt(row.get(field)) is None: flags.append({'code':'invalid_timestamp','stream':name,'row':index,'field':field})
+            if name=='exceptions':
+                status=_safe(row.get('exception_status',row.get('status'))); resolved=row.get('resolved_at'); attempts=row.get('attempt_count')
+                if status=='resolved' and resolved is None: flags.append({'code':'resolved_exception_missing_resolved_at','stream':name,'row':index})
+                if status in {'open','retrying'} and resolved is not None: flags.append({'code':'open_exception_has_resolved_at','stream':name,'row':index})
+                try:
+                    if attempts is not None and int(attempts)<0: flags.append({'code':'negative_exception_attempt_count','stream':name,'row':index})
+                except (TypeError,ValueError): flags.append({'code':'invalid_exception_attempt_count','stream':name,'row':index})
+    return {'status':'degraded' if flags else 'healthy','sampled_record_counts':sampled,'total_matching_counts':totals,'missing_metadata_fields':missing,'flags':flags}
+
 def analyse_governance_trends(*,runs:list[dict],results:list[dict],exceptions:list[dict],decisions:list[dict],now:datetime)->dict:
     if not now.tzinfo or now.utcoffset() is None:raise ValueError("now must be timezone-aware")
     cutoff=now.astimezone(timezone.utc)-timedelta(days=WINDOW_DAYS)
@@ -136,9 +158,18 @@ def analyse_governance_trends(*,runs:list[dict],results:list[dict],exceptions:li
             if audit.get("cross_document_conflicts") or any("conflict" in str(x).lower() for x in rs):conflicts[source]+=1;metrics[source]["conflict_decision_count"]+=1
     recurring=[{"source_key":s,"failure_count":c["fetch_failed"]+c["processing_failed"]} for s,c in sorted(per_source.items()) if c["fetch_failed"]+c["processing_failed"]>=2]
     repeated=[{"source_key":s,"hold_or_exclude_count":c["held"]+c["excluded"]} for s,c in sorted(per_source.items()) if c["held"]+c["excluded"]>=2]
-    return {"window_days":WINDOW_DAYS,"run_count":len(runs),"outcome_counts":dict(sorted(outcomes.items())),"decision_counts":dict(sorted(actions.items())),"recovered_exception_count":recovered,"open_exception_counts":dict(sorted(open_categories.items())),"recurring_failures":recurring,"repeated_holds_or_exclusions":repeated,"repeated_conflicts":[{"source_key":s,"conflict_decision_count":n} for s,n in sorted(conflicts.items()) if n>=2],"persistent_exception_sources":[{"source_key":s,"open_exception_count":sum(c.values())} for s,c in sorted(open_sources.items()) if sum(c.values())>=2],"failure_reason_counts":dict(sorted(reasons.items())),"aged_open_exceptions":sorted(aged,key=lambda x:(-x["age_days"],x["source_key"])),"risk_priorities":prioritise_source_risks(source_metrics=dict(metrics),now=now),"remediation_recommendations":build_remediation_recommendations(source_metrics=dict(metrics),risk_priorities=prioritise_source_risks(source_metrics=dict(metrics),now=now))}
+    return {"window_days":WINDOW_DAYS,"run_count":len(runs),"data_integrity":assess_governance_data_integrity(runs=runs,results=results,exceptions=exceptions,decisions=decisions),"outcome_counts":dict(sorted(outcomes.items())),"decision_counts":dict(sorted(actions.items())),"recovered_exception_count":recovered,"open_exception_counts":dict(sorted(open_categories.items())),"recurring_failures":recurring,"repeated_holds_or_exclusions":repeated,"repeated_conflicts":[{"source_key":s,"conflict_decision_count":n} for s,n in sorted(conflicts.items()) if n>=2],"persistent_exception_sources":[{"source_key":s,"open_exception_count":sum(c.values())} for s,c in sorted(open_sources.items()) if sum(c.values())>=2],"failure_reason_counts":dict(sorted(reasons.items())),"aged_open_exceptions":sorted(aged,key=lambda x:(-x["age_days"],x["source_key"])),"risk_priorities":prioritise_source_risks(source_metrics=dict(metrics),now=now),"remediation_recommendations":build_remediation_recommendations(source_metrics=dict(metrics),risk_priorities=prioritise_source_risks(source_metrics=dict(metrics),now=now))}
 def build_governance_intelligence_report(data:dict)->str:
     lines=["## Automated source-governance intelligence","",f"- **Analysis window:** {int(data.get('window_days',90))} days",f"- **Refresh runs analysed:** {int(data.get('run_count',0))}",f"- **Exceptions recovered:** {int(data.get('recovered_exception_count',0))}","","### Refresh outcomes","","| Outcome | Count |","|---|---:|"]
+    integrity=data.get('data_integrity',{})
+    lines += ['', '### Monitoring data integrity', '', '- **Integrity status:** `{}`'.format(_safe(integrity.get('status','unknown')))]
+    for name in ('runs','results','exceptions','decisions'):
+        sampled=int(integrity.get('sampled_record_counts',{}).get(name,0)); total=int(integrity.get('total_matching_counts',{}).get(name,0))
+        lines.append('- **{}:** {} sampled / {} matching records'.format(name,sampled,total))
+    flags=integrity.get('flags',[])
+    if flags:
+        for flag in flags[:50]: lines.append('- `{}` in `{}`'.format(_safe(flag.get('code')),_safe(flag.get('stream'))))
+    else: lines.append('- No truncation or metadata inconsistencies detected in the retrieved samples.')
     for key,value in sorted(data.get("outcome_counts",{}).items()):lines.append(f"| `{_safe(key)}` | {int(value)} |")
     lines+=["","### Source risk priorities","","Scores are diagnostic investigation priorities, not legal or source-approval judgements.","","| Priority | Score | Source key | Main signals |","|---|---:|---|---|"]
     priorities=data.get("risk_priorities",[])
@@ -159,7 +190,7 @@ def build_governance_intelligence_report(data:dict)->str:
     if aged:
         for x in aged:lines.append(f"| `{_safe(x.get('source_key'))}` | `{_safe(x.get('category'))}` | `{_safe(x.get('severity'))}` | {int(x.get('age_days',0))} | {int(x.get('attempt_count',0))} |")
     else:lines.append("| — | — | — | — | — |")
-    lines+=["","Risk scores use persisted metadata only. Active status and source class are exposure proxies; they do not establish service criticality, legal validity, or factual correctness. The report is read-only and does not approve, activate, exclude, deactivate, or change retrieval eligibility. Records are limited to the most recent 90 days and bounded samples.",""]
+    lines+=["","Risk scores use persisted metadata only. Active status and source class are exposure proxies; they do not establish service criticality, legal validity, or factual correctness. The report is read-only and does not approve, activate, exclude, deactivate, or change retrieval eligibility. Records are limited to the most recent 90 days and bounded samples. A degraded integrity status means the report may be incomplete or internally inconsistent and must not be treated as a complete governance picture.",""]
     return "\n".join(lines)
 async def run_governance_intelligence_monitor()->dict:
     pool=await get_source_pool()

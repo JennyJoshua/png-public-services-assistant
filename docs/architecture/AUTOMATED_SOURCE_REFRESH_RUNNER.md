@@ -204,3 +204,10 @@ retries, change retry dates, resolve exceptions, approve sources, change source
 status, alter active-version pointers, or change live retrieval. Risk scores only
 order diagnostic attention. No schema migration, new secret, or Render deployment
 is required.
+
+
+## Governance monitoring reliability and data-integrity checks
+
+The daily governance intelligence query now returns a matching-row count alongside each bounded 5,000-row sample. Its report compares sampled and matching counts, flags truncated streams, missing required metadata, invalid timestamps, and inconsistent exception lifecycle fields or attempt counts. The report marks integrity as degraded when any such condition is found, so an incomplete sample cannot be mistaken for a complete governance picture.
+
+The monitor remains read-only. It does not repair records, change source status, resolve exceptions, approve sources, alter retry schedules, or change retrieval. A database/query failure still fails the monitoring job rather than publishing a false healthy report. The checks are deterministic and covered by unit tests.

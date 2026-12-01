@@ -60,3 +60,20 @@ def test_remediation_defaults_to_existing_revalidation_without_open_category():
  result=build_remediation_recommendations(source_metrics={},risk_priorities=[{"source_key":"a","priority":"low","score":0,"open_exception_count":0}])
  assert result[0]["actions"]==["continue_existing_scheduled_revalidation"]
  assert result[0]["automatic_state_change"] is False
+
+def test_integrity_monitor_detects_sample_truncation_and_missing_metadata():
+ from app.source_governance_intelligence import assess_governance_data_integrity
+ integrity=assess_governance_data_integrity(runs=[{'id':1,'status':'completed','started_at':NOW,'total_matching_count':6000}],results=[{'source_key':'agency','outcome':'fetch_failed','created_at':NOW,'total_matching_count':1}],exceptions=[{'source_key':'agency','category':'fetch_failed','severity':'critical','exception_status':'open','first_seen_at':NOW,'attempt_count':1,'total_matching_count':1}],decisions=[{'source_key':'agency','action':'hold','decided_at':NOW,'total_matching_count':1}])
+ assert integrity['status']=='degraded'
+ assert any(x['code']=='sample_truncated' and x['stream']=='runs' for x in integrity['flags'])
+ assert integrity['sampled_record_counts']['runs']==1 and integrity['total_matching_counts']['runs']==6000
+
+def test_integrity_monitor_detects_inconsistent_exception_records_and_bad_timestamps():
+ from app.source_governance_intelligence import assess_governance_data_integrity
+ integrity=assess_governance_data_integrity(runs=[],results=[],exceptions=[{'source_key':'a','category':'fetch_failed','severity':'critical','exception_status':'resolved','first_seen_at':'bad-date','resolved_at':None,'attempt_count':-1,'total_matching_count':1},{'source_key':'b','category':'assessment_hold','severity':'warning','exception_status':'open','first_seen_at':NOW,'resolved_at':NOW,'attempt_count':'bad','total_matching_count':2}],decisions=[])
+ codes={x['code'] for x in integrity['flags']}
+ assert {'invalid_timestamp','resolved_exception_missing_resolved_at','negative_exception_attempt_count','open_exception_has_resolved_at','invalid_exception_attempt_count'} <= codes
+
+def test_integrity_monitor_reports_healthy_complete_empty_streams():
+ from app.source_governance_intelligence import assess_governance_data_integrity
+ assert assess_governance_data_integrity(runs=[],results=[],exceptions=[],decisions=[])['status']=='healthy'
