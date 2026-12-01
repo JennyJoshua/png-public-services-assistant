@@ -161,3 +161,49 @@ def test_fetch_failure_escalates_after_repeated_attempts():
 def test_fetch_exception_resolution_is_category_specific():
     from app.source_refresh_runner import _resolve_exception_category
     assert callable(_resolve_exception_category)
+
+
+
+def test_governance_revalidation_does_not_mistake_unchanged_content_for_pass():
+    from app.source_refresh_runner import _assessment_outcome
+
+    assert _assessment_outcome(
+        AssessmentAction.ACTIVATE, same_active_content=True
+    ) == "unchanged"
+    assert _assessment_outcome(
+        AssessmentAction.HOLD, same_active_content=True
+    ) == "held"
+    assert _assessment_outcome(
+        AssessmentAction.EXCLUDE, same_active_content=True
+    ) == "excluded"
+
+
+def test_successful_revalidation_of_changed_content_is_activated():
+    from app.source_refresh_runner import _assessment_outcome
+
+    assert _assessment_outcome(
+        AssessmentAction.ACTIVATE, same_active_content=False
+    ) == "activated"
+
+
+def test_resolved_exception_count_is_returned_for_recovery_reporting():
+    import asyncio
+    from datetime import datetime, timezone
+    from app.source_refresh_runner import _resolve_exceptions
+
+    class Cursor:
+        rowcount = 3
+
+        async def execute(self, query, params):
+            self.query = query
+            self.params = params
+
+    cursor = Cursor()
+    resolved = asyncio.run(
+        _resolve_exceptions(
+            cursor, "source-id", datetime(2026, 12, 1, tzinfo=timezone.utc)
+        )
+    )
+    assert resolved == 3
+    assert "status = 'resolved'" in cursor.query
+    assert "status in ('open', 'retrying')" in cursor.query

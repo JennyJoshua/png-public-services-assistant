@@ -23,7 +23,8 @@ def build_refresh_report(summary: dict[str, Any]) -> str:
         f"- **Excluded:** {int(counts.get('excluded_count', 0))}",
         f"- **Fetch/processing failures:** {int(counts.get('failure_count', 0))}",
         f"- **Retries scheduled:** {int(counts.get('retry_scheduled_count', 0))}",
-        f"- **Persistent failures (monthly recheck):** {int(counts.get('persistent_failure_count', 0))}", "",
+        f"- **Persistent failures (monthly recheck):** {int(counts.get('persistent_failure_count', 0))}",
+        f"- **Previously held/excluded exceptions recovered:** {int(counts.get('recovered_exception_count', 0))}", "",
     ]
     exceptions = [item for item in summary.get("items", []) if item.get("outcome") in {"held", "excluded", "fetch_failed", "processing_failed", "identity_mismatch"}]
     if exceptions:

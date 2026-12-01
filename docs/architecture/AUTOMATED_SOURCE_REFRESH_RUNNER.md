@@ -139,3 +139,24 @@ not silently treated as current or expired.
 The GitHub Actions summary contains source keys, status codes, counts, and
 explicit evidence dates only. It does not publish page text, raw URLs, or
 database diagnostics. No schema migration or new secret is required.
+
+
+## Automated governance exception recovery
+
+Sources with held or excluded assessment outcomes remain eligible for the normal
+scheduled re-fetch/reassessment cycle. Every retry runs the same deterministic
+authority, exact-host, scope, temporal, controlling-instrument, corroboration,
+conflict, supersession, and content-change gates; retries do not relax any gate.
+When a later assessment passes, the accepted version is activated (or the
+unchanged active version is recorded as revalidated) and the source's open
+assessment/fetch exceptions are resolved. The refresh report counts how many
+previously open/retrying exceptions were resolved in that run.
+
+An unchanged content hash is not itself evidence that reassessment passed.
+If a fresh assessment returns HOLD or EXCLUDE for content that is already the
+active version, the runner now records the failed governance outcome and keeps
+the exception open rather than labelling the result unchanged or clearing it.
+The existing accepted version pointer and retrieval behaviour are preserved in
+this batch; changing live retrieval eligibility is a separate, explicitly
+controlled change. No approval gate is bypassed and no schema migration is
+required.
