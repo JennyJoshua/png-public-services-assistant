@@ -167,3 +167,33 @@ def test_evidence_without_direct_term_overlap_is_not_sufficient():
     result = assess_evidence_sufficiency(plan, {plan.subquestions[0]: [evidence]})
     assert result.status == "insufficient"
     assert "no_direct_passage" in result.reason_codes
+
+def test_compound_plan_keeps_one_retry_query_per_subquestion():
+    plan = build_question_plan("What are the office opening hours and what are the fees?")
+    assert len(plan.subquestions) == 2
+    assert len(plan.additional_queries) == 2
+    assert plan.high_impact_subquestions == (plan.subquestions[1],)
+
+
+def test_mixed_impact_compound_query_uses_class_a_only_for_high_impact_part():
+    plan = build_question_plan("What are the office opening hours and what are the passport fees?")
+    routine = make_evidence(
+        "The agency office opening hours are Monday to Friday.",
+        source_class=SourceClass.RECOGNISED_INSTITUTIONAL,
+        url="https://agency.gov.pg/hours",
+    )
+    high_impact = make_evidence(
+        "The passport fees are listed in the official schedule.",
+        source_class=SourceClass.APPROVED_AUTHORITATIVE,
+        url="https://pngcir.gov.pg/passport-fees",
+    )
+    result = assess_evidence_sufficiency(plan, {
+        plan.subquestions[0]: [routine],
+        plan.subquestions[1]: [high_impact],
+    })
+    assert result.status == "sufficient"
+
+def test_short_known_acronym_is_not_rejected_as_empty_context():
+    plan = build_question_plan("NID")
+    assert plan.ambiguity_flags == ()
+    assert plan.subquestions == ("NID",)

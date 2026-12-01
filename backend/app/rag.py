@@ -5,48 +5,18 @@ from bs4 import BeautifulSoup
 
 from app.model_provider import ModelProviderError, build_system_prompt, generate_answer, model_is_configured
 from app.retrieval_pipeline import build_evidence_records, filter_eligible_source_pages
+from app.retrieval_planning import (
+    MAX_ADDITIONAL_PASSES,
+    assess_evidence_sufficiency,
+    build_question_plan,
+    merge_evidence_by_subquestion,
+)
+from app.retrieval_terms import STOP_WORDS, VOCABULARY_ALIASES, tokens as _tokens, query_tokens as _query_tokens
 from app.source_content import assemble_sources_block, get_source_pages
 
 MAX_TEXT_CHARS = 24_000
 MAX_PASSAGE_CHARS = 1_400
 MAX_SNIPPETS = 12
-STOP_WORDS = {
-    "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does",
-    "for", "from", "how", "i", "in", "is", "it", "me", "my", "of", "on",
-    "or", "the", "to", "what", "when", "where", "which", "who", "with",
-    "you", "your",
-}
-
-
-def _tokens(value: str) -> set[str]:
-    return {
-        token for token in re.findall(r"[a-z0-9]{2,}", value.lower())
-        if token not in STOP_WORDS
-    }
-
-
-VOCABULARY_ALIASES = {
-    "nid": {"national", "identity", "id", "card"},
-    "national": {"nid", "identity"},
-    "identity": {"nid", "national", "card"},
-    "card": {"nid", "identity"},
-    "business": {"businesses", "company", "companies"},
-    "businesses": {"business", "company", "companies"},
-    "company": {"business", "businesses", "companies"},
-    "companies": {"business", "businesses", "company"},
-    "incorporation": {"company", "business"},
-    "incorporate": {"company", "business"},
-}
-
-
-def _query_tokens(question: str) -> set[str]:
-    """Expand reusable vocabulary aliases without branching on question topics."""
-    tokens = _tokens(question)
-    for token in tuple(tokens):
-        tokens.update(VOCABULARY_ALIASES.get(token, set()))
-    return tokens
-
-
 def _page_structure(html: str) -> tuple[list[dict], str | None]:
     """Extract ordered content blocks and their active heading hierarchy."""
     soup = BeautifulSoup(html, "html.parser")
@@ -301,8 +271,117 @@ def _rank_passages(question: str, pages: list[dict]) -> list[dict]:
     return selected
 
 
+def _format_evidence_records(records):
+    """Build stable citation and evidence payloads from validated passages."""
+    citations: list[dict] = []
+    evidence: list[dict] = []
+    citation_indexes: dict[str, int] = {}
+    selected_urls: list[str] = []
+    for passage in records:
+        source = passage.source
+        url = source.url
+        if url not in citation_indexes:
+            citation_indexes[url] = len(citations) + 1
+            selected_urls.append(url)
+            citations.append({
+                "title": source.title,
+                "institution": source.institution,
+                "url": url,
+                "publication_date": passage.publication_date or source.publication_date,
+                "last_checked_at": source.last_fetched_at.isoformat() if source.last_fetched_at else None,
+                "source_class": source.source_class.value if source.source_class else None,
+            })
+        evidence.append({
+            "text": passage.text,
+            "citation_index": citation_indexes[url],
+            "evidence_id": passage.evidence_id,
+        })
+    return citations, evidence, selected_urls
+
+
+def _clarification_response(plan) -> dict:
+    if "too_many_subquestions" in plan.ambiguity_flags:
+        message = "Your request contains several separate questions. Please split it into no more than three questions so I can check each one accurately."
+    elif "follow_up_context_missing" in plan.ambiguity_flags:
+        message = "Could you clarify which service or requirement you are asking about?"
+    else:
+        message = "Could you name the public service, agency or document you are asking about?"
+    return {
+        "answer": message,
+        "answer_mode": "extractive",
+        "citations": [],
+        "evidence": [],
+        "warnings": ["Retrieval was not started because the question needs clarification."],
+    }
+
+
+def _insufficient_evidence_response(sufficiency) -> dict:
+    if "source_authority_insufficient" in sufficiency.reason_codes or "supplementary_or_unclassified_evidence_only" in sufficiency.reason_codes:
+        answer = (
+            "I found matching information, but it did not come from an active source "
+            "with enough authority to verify this public-service information. I cannot "
+            "present it as an official requirement. Please confirm with the responsible agency."
+        )
+    else:
+        answer = (
+            "I could not find direct, sufficiently authoritative evidence in the active "
+            "source registry to answer this reliably. Please confirm with the responsible agency."
+        )
+    return {
+        "answer": answer,
+        "answer_mode": "extractive",
+        "citations": [],
+        "evidence": [],
+        "warnings": [
+            "Evidence sufficiency was not met; model generation was skipped.",
+            *[f"Evidence check: {reason}" for reason in sufficiency.reason_codes],
+        ],
+    }
+
+
+def _partial_evidence_response(plan, sufficiency, evidence_by_subquestion) -> dict:
+    citations, evidence, _ = _format_evidence_records(sufficiency.eligible_evidence)
+    citation_by_url = {item["url"]: index for index, item in enumerate(citations, start=1)}
+    eligible_ids = {item.evidence_id for item in sufficiency.eligible_evidence}
+    lines = ["I can verify part of your question from active sources:"]
+    for subquestion in sufficiency.covered_subquestions:
+        lines.append(f"\n{subquestion}")
+        added = 0
+        subquestion_terms = _query_tokens(subquestion)
+        for passage in evidence_by_subquestion.get(subquestion, ()):
+            if passage.evidence_id not in eligible_ids:
+                continue
+            if not subquestion_terms.intersection(_query_tokens(passage.text)):
+                continue
+            lines.append(f"- {passage.text} [{citation_by_url[passage.source.url]}]")
+            added += 1
+            if added >= 2:
+                break
+    if sufficiency.missing_subquestions:
+        lines.append("\nI could not verify:")
+        lines.extend(f"- {item}" for item in sufficiency.missing_subquestions)
+    lines.append(
+        "\nI have not guessed the missing information. Please confirm those details "
+        "with the responsible agency."
+    )
+    return {
+        "answer": "\n".join(lines),
+        "answer_mode": "extractive",
+        "citations": citations,
+        "evidence": evidence,
+        "warnings": [
+            "Evidence coverage is partial; model generation was skipped to avoid unsupported claims.",
+            *[f"Evidence check: {reason}" for reason in sufficiency.reason_codes],
+        ],
+    }
+
+
 async def retrieve_answer(question: str, history: list[dict] | None = None) -> dict:
-    """Use cached configured source pages, BM25 selection and the owner's prompt."""
+    """Retrieve with a validated plan, one bounded retry and an evidence gate."""
+    plan = build_question_plan(question, history or [])
+    if plan.ambiguity_flags:
+        return _clarification_response(plan)
+
     fetched_pages = await get_source_pages()
     available_pages, fetched_documents = filter_eligible_source_pages(fetched_pages)
     if not available_pages:
@@ -319,39 +398,49 @@ async def retrieve_answer(question: str, history: list[dict] | None = None) -> d
                 "Unreviewed or unclassified source pages are not used to generate answers."
             ],
         }
-    passages = _rank_passages(question, available_pages)
-    selected_urls: list[str] = []
-    for passage in passages:
-        url = str(passage["source"]["url"])
-        if url not in selected_urls:
-            selected_urls.append(url)
 
+    initial_ranked = _rank_passages(plan.retrieval_query, available_pages)
+    initial_records = build_evidence_records(fetched_documents, initial_ranked)
+    initial_by_subquestion = {
+        subquestion: initial_records for subquestion in plan.subquestions
+    }
+    sufficiency = assess_evidence_sufficiency(plan, initial_by_subquestion)
+    merged = initial_by_subquestion
+
+    # Exactly one additional retrieval pass is permitted. For compound queries,
+    # each bounded query targets one subquestion; for a single query, use only
+    # the provider-neutral lexical reformulation when one is available.
+    if sufficiency.status != "sufficient" and MAX_ADDITIONAL_PASSES == 1:
+        if len(plan.subquestions) > 1:
+            retry_queries = plan.additional_queries
+        else:
+            retry_queries = plan.additional_queries[:1]
+        if retry_queries:
+            additional_by_subquestion: dict[str, list] = {}
+            for subquestion, retry_query in zip(plan.subquestions, retry_queries):
+                retry_ranked = _rank_passages(retry_query, available_pages)
+                additional_by_subquestion[subquestion] = build_evidence_records(
+                    fetched_documents, retry_ranked
+                )
+            merged = merge_evidence_by_subquestion(
+                initial_by_subquestion, additional_by_subquestion
+            )
+            sufficiency = assess_evidence_sufficiency(plan, merged)
+
+    if sufficiency.status == "insufficient":
+        return _insufficient_evidence_response(sufficiency)
+    if sufficiency.status == "partial":
+        return _partial_evidence_response(plan, sufficiency, merged)
+
+    final_records = sufficiency.eligible_evidence
+    citations, evidence, selected_urls = _format_evidence_records(final_records)
     sources_text = assemble_sources_block(available_pages, selected_urls)
     system_prompt = build_system_prompt(sources_text)
-    evidence_records = build_evidence_records(fetched_documents, passages)
-
-    citations: list[dict] = []
-    citation_indexes: dict[str, int] = {}
-    evidence: list[dict] = []
-    documents_by_url = {document.canonical_url: document for document in fetched_documents}
-    for passage in evidence_records:
-        source = passage.source
-        url = source.url
-        if url not in citation_indexes:
-            citation_indexes[url] = len(citations) + 1
-            citations.append({
-                "title": documents_by_url[url].title,
-                "institution": source.institution,
-                "url": url,
-                "publication_date": passage.publication_date,
-                "last_checked_at": source.last_fetched_at.isoformat() if source.last_fetched_at else None,
-            })
-        evidence.append({"text": passage.text, "citation_index": citation_indexes[url]})
 
     warnings: list[str] = []
     try:
         answer = await generate_answer(
-            question, evidence, history or [], system_prompt=system_prompt
+            plan.original_question, evidence, history or [], system_prompt=system_prompt
         )
     except ModelProviderError:
         answer = None
@@ -368,29 +457,21 @@ async def retrieve_answer(question: str, history: list[dict] | None = None) -> d
             "warnings": warnings,
         }
 
-    if not evidence_records:
-        fallback = (
-            "I don't have confirmed information on that. Please contact the agency "
-            "responsible for this service to confirm the current requirements."
-        )
-    else:
-        answer_lines = [
-            "I found these relevant passages in the configured PNG public-service source registry:"
-        ]
-        for item in evidence:
-            answer_lines.append(f"- {item['text']} [{item['citation_index']}]")
-        answer_lines.append(
-            "These are source excerpts, not confirmation that every requirement is current or applies "
-            "to your circumstances. Open the cited page and confirm important details with the institution."
-        )
-        fallback = "\n\n".join(answer_lines)
-
+    answer_lines = [
+        "I found these relevant passages in the configured PNG public-service source registry:"
+    ]
+    for item in evidence:
+        answer_lines.append(f"- {item['text']} [{item['citation_index']}]")
+    answer_lines.append(
+        "These passages come from active, classified sources. Confirm time-sensitive "
+        "details with the responsible institution before acting."
+    )
     if not model_is_configured():
         warnings.append(
             "AI-generated answers are not enabled yet. This response is limited to retrieved source excerpts."
         )
     return {
-        "answer": fallback,
+        "answer": "\n\n".join(answer_lines),
         "answer_mode": "extractive",
         "citations": citations,
         "evidence": evidence,
