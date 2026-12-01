@@ -7,7 +7,7 @@ from app.source_registry import SOURCES
 PNG_CIR = next(source for source in SOURCES if source.institution == "PNGCIR")
 
 
-def active_page(text, *, source_class="approved_authoritative", title=None):
+def active_page(text, *, source_class="approved_authoritative", title=None, publication_date="2026-11-20"):
     return {
         "institution": PNG_CIR.institution,
         "topic": PNG_CIR.title,
@@ -15,7 +15,7 @@ def active_page(text, *, source_class="approved_authoritative", title=None):
         "url": PNG_CIR.url,
         "final_url": PNG_CIR.url,
         "content_type": "text/html; charset=utf-8",
-        "publication_date": "2026-11-20",
+        "publication_date": publication_date,
         "last_checked_at": "2026-12-01T00:00:00+00:00",
         "text": text,
         "_registry_source_class": source_class,
@@ -34,7 +34,7 @@ def test_ambiguous_follow_up_requests_clarification_without_fetching(monkeypatch
     assert any("needs clarification" in warning for warning in result["warnings"])
 
 
-def test_sufficient_active_class_a_evidence_allows_one_model_answer(monkeypatch):
+def test_sufficient_active_class_a_evidence_allows_one_verified_model_answer(monkeypatch):
     async def pages():
         return [active_page(
             "National identity card (NID) registration applicants must attend "
@@ -45,7 +45,7 @@ def test_sufficient_active_class_a_evidence_allows_one_model_answer(monkeypatch)
 
     async def answer(*args, **kwargs):
         calls["model"] += 1
-        return "Applicants must attend in person for identity capture."
+        return "Applicants must attend in person for identity capture [1]."
 
     monkeypatch.setattr(rag, "get_source_pages", pages)
     monkeypatch.setattr(rag, "generate_answer", answer)
@@ -116,7 +116,7 @@ def test_retrieval_uses_at_most_one_additional_pass_and_three_queries(monkeypatc
     result = asyncio.run(rag.retrieve_answer(
         "What are the fees; how do I register; where do I apply?"
     ))
-    assert len(calls) == 4  # one initial pass plus at most three queries in one retry pass
+    assert len(calls) == 4
     assert result["citations"] == []
     assert "could not find direct" in result["answer"].lower()
 
@@ -131,7 +131,7 @@ def test_follow_up_uses_previous_topic_without_answering_previous_question_again
 
     async def answer(question, evidence, history, system_prompt=None):
         calls.append(question)
-        return "Please check the current official fee schedule."
+        return "The NID registration fee is listed in the official fee schedule [1]."
 
     monkeypatch.setattr(rag, "get_source_pages", pages)
     monkeypatch.setattr(rag, "generate_answer", answer)
@@ -141,3 +141,84 @@ def test_follow_up_uses_previous_topic_without_answering_previous_question_again
     ))
     assert result["answer_mode"] == "model"
     assert calls == ["What about the fees?"]
+
+
+def test_one_correction_attempt_can_repair_an_unsupported_amount(monkeypatch):
+    async def pages():
+        return [active_page("The NID application fee is K50.")]
+
+    calls = []
+
+    async def answer(question, evidence, history, system_prompt=None):
+        calls.append(question)
+        if len(calls) == 1:
+            return "The NID application fee is K60 [1]."
+        return "The NID application fee is K50 [1]."
+
+    monkeypatch.setattr(rag, "get_source_pages", pages)
+    monkeypatch.setattr(rag, "generate_answer", answer)
+    result = asyncio.run(rag.retrieve_answer("What is the NID application fee?"))
+    assert result["answer_mode"] == "model"
+    assert "K50" in result["answer"]
+    assert len(calls) == 2
+    assert any("one controlled correction" in warning for warning in result["warnings"])
+
+
+def test_failed_correction_returns_only_source_excerpts(monkeypatch):
+    async def pages():
+        return [active_page("The NID application fee is K50.")]
+
+    calls = []
+
+    async def answer(question, evidence, history, system_prompt=None):
+        calls.append(question)
+        return "The NID application fee is K60 [1]."
+
+    monkeypatch.setattr(rag, "get_source_pages", pages)
+    monkeypatch.setattr(rag, "generate_answer", answer)
+    result = asyncio.run(rag.retrieve_answer("What is the NID application fee?"))
+    assert result["answer_mode"] == "extractive"
+    assert len(calls) == 2
+    assert "K50" in result["answer"]
+    assert any("did not pass verification" in warning for warning in result["warnings"])
+
+
+def test_conflicting_evidence_blocks_model_generation(monkeypatch):
+    async def pages():
+        return [active_page("The NID application fee is K50.")]
+
+    async def forbidden_answer(*args, **kwargs):
+        raise AssertionError("Conflicting evidence must be surfaced before model generation.")
+
+    monkeypatch.setattr(rag, "get_source_pages", pages)
+    monkeypatch.setattr(
+        rag,
+        "detect_evidence_conflicts",
+        lambda records: ("labelled_value_mismatch:fee:https://other.gov.pg/fees",),
+    )
+    monkeypatch.setattr(rag, "generate_answer", forbidden_answer)
+    result = asyncio.run(rag.retrieve_answer("What is the NID application fee?"))
+    assert result["answer_mode"] == "extractive"
+    assert "conflicting information" in result["answer"].lower()
+    assert any("Conflicting evidence" in warning for warning in result["warnings"])
+
+
+def test_stale_evidence_fails_verification_and_falls_back(monkeypatch):
+    async def pages():
+        return [active_page(
+            "Published January 1, 2010. The NID application fee is K50.",
+            publication_date=None,
+        )]
+
+    calls = []
+
+    async def answer(question, evidence, history, system_prompt=None):
+        calls.append(question)
+        return "The NID application fee is K50 [1]."
+
+    monkeypatch.setattr(rag, "get_source_pages", pages)
+    monkeypatch.setattr(rag, "generate_answer", answer)
+    result = asyncio.run(rag.retrieve_answer("What is the NID application fee?"))
+    assert result["answer_mode"] == "extractive"
+    assert len(calls) == 2
+    assert any("cited_source_is_stale_or_future_dated" in warning for warning in result["warnings"])
