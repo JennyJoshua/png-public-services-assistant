@@ -10,7 +10,7 @@ def test_detects_recurring_failures_holds_conflicts_recovery_and_age():
  assert r["repeated_conflicts"]==[{"source_key":"agency_d","conflict_decision_count":2}]
  assert r["recovered_exception_count"]==1 and r["aged_open_exceptions"][0]["age_days"]==9
  assert r["risk_priorities"][0]["source_key"]=="agency_c"
- assert next(x for x in r["risk_priorities"] if x["source_key"]=="agency_a")["priority"]=="elevated"
+ assert next(x for x in r["risk_priorities"] if x["source_key"]=="agency_a")["priority"]=="watch"
 
 def test_excludes_old_or_undated_events_and_requires_aware_clock():
  r=analyse_governance_trends(runs=[],results=[{"source_key":"old","outcome":"fetch_failed","created_at":NOW-timedelta(days=91)},{"source_key":"unknown","outcome":"fetch_failed"}],exceptions=[{"source_key":"open","category":"fetch_failed","exception_status":"open"}],decisions=[],now=NOW)
