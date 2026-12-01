@@ -14,6 +14,7 @@ from typing import Any
 from psycopg.rows import dict_row
 
 from app.source_store import close_source_store, get_source_pool
+from app.source_monitoring_health import write_step_outputs
 
 FRESHNESS_WINDOW_DAYS = 1825  # Matches source_verification.verify_temporal_signals.
 APPROACHING_EXPIRY_DAYS = 90
@@ -197,6 +198,8 @@ async def run_source_freshness_monitor() -> dict[str, Any]:
         now = datetime.now(timezone.utc)
         items = [classify_source_freshness(row, now=now) for row in rows]
         report = build_freshness_report(items)
+        flagged_items = [item for item in items if item["flags"] != ["within_monitoring_thresholds"]]
+        write_step_outputs({"freshness_monitored_count": len(items), "freshness_flagged_source_count": len(flagged_items), "freshness_flag_count": sum(len(item["flags"]) for item in flagged_items)})
         summary_path = os.getenv("GITHUB_STEP_SUMMARY")
         if summary_path:
             with open(summary_path, "a", encoding="utf-8") as handle:

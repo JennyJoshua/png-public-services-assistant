@@ -30,6 +30,7 @@ from app.source_registry import SOURCES, Source
 from app.source_refresh_report import build_refresh_report
 from app.source_exception_policy import classify_fetch_failure, permanent_recheck_delay, retry_delay_for_attempt, severity_for_attempt
 from app.source_store import SourceStoreError, get_source_pool
+from app.source_monitoring_health import write_step_outputs
 
 logger = logging.getLogger(__name__)
 
@@ -777,6 +778,7 @@ async def run_source_refresh(
 
         await _finish_run(pool, run_id, counts=counts)
         summary = {"run_id": str(run_id), "status": "partial" if (counts["failure_count"] or counts["held_count"] or counts["excluded_count"]) else "completed", "counts": counts, "items": items}
+        write_step_outputs({"refresh_status": summary["status"], "refresh_failure_count": counts["failure_count"], "refresh_held_count": counts["held_count"], "refresh_excluded_count": counts["excluded_count"], "refresh_activated_count": counts["activated_count"], "refresh_recovered_exception_count": counts["recovered_exception_count"]})
         _publish_github_summary(summary)
         return summary
     except Exception:

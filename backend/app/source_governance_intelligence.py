@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from psycopg.rows import dict_row
 from app.source_store import close_source_store, get_source_pool
+from app.source_monitoring_health import write_step_outputs
 WINDOW_DAYS=90
 QUERIES=(
 """select count(*) over() as total_matching_count, id,status,started_at from private.source_refresh_runs where started_at >= now()-interval '90 days' order by started_at desc limit 5000""",
@@ -199,7 +200,10 @@ async def run_governance_intelligence_monitor()->dict:
         async with pool.connection(timeout=10) as conn:
             async with conn.cursor(row_factory=dict_row) as cur:
                 for query in QUERIES:await cur.execute(query);streams.append(await cur.fetchall())
-        summary=analyse_governance_trends(runs=streams[0],results=streams[1],exceptions=streams[2],decisions=streams[3],now=datetime.now(timezone.utc));report=build_governance_intelligence_report(summary);path=os.getenv("GITHUB_STEP_SUMMARY")
+        summary=analyse_governance_trends(runs=streams[0],results=streams[1],exceptions=streams[2],decisions=streams[3],now=datetime.now(timezone.utc));report=build_governance_intelligence_report(summary)
+        priorities=summary.get("risk_priorities",[])
+        write_step_outputs({"governance_integrity_status": summary.get("data_integrity",{}).get("status","unknown"), "governance_high_priority_count": sum(1 for item in priorities if item.get("priority")=="high"), "governance_elevated_priority_count": sum(1 for item in priorities if item.get("priority")=="elevated"), "governance_watch_priority_count": sum(1 for item in priorities if item.get("priority")=="watch")})
+        path=os.getenv("GITHUB_STEP_SUMMARY")
         if path:
             with open(path,"a",encoding="utf-8") as handle:handle.write(report)
         return {"summary":summary,"report":report}
