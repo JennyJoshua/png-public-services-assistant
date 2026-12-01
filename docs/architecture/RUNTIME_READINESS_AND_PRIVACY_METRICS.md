@@ -10,6 +10,8 @@
 
 \`/api/v1/metrics\` is protected by the same bearer token as \`/sources-status\` (\`SOURCES_STATUS_TOKEN\`). It returns aggregate request latency/status counts, model call outcome counters, source-cache counts and startup readiness.
 
+The source-status endpoint also labels its rows as legacy in-memory fetch status. In database mode those rows are marked unavailable rather than fabricated; the actual active-page count is reported separately by readiness and metrics.
+
 The metrics deliberately exclude:
 - user questions and conversation history;
 - retrieved page text and answer content;

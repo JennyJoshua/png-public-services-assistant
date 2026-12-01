@@ -133,8 +133,8 @@ def test_metrics_endpoint_returns_aggregate_counts_without_source_details(monkey
     monkeypatch.setenv("SOURCES_STATUS_TOKEN", "test-admin-token")
     monkeypatch.setattr(main, "get_sources_status", lambda: {
         "sources": [
-            {"url": "https://private.example/path", "usable_text": True, "cached": True, "error": None},
-            {"url": "https://other.example/path", "usable_text": False, "cached": False, "error": "private provider response body"},
+            {"url": "https://private.example/path", "usable_text": True, "cached": True, "error": None, "status_available": True},
+            {"url": "https://other.example/path", "usable_text": False, "cached": False, "error": "private provider response body", "status_available": True},
         ]
     })
     monkeypatch.setattr(main, "get_model_metrics", lambda: {"calls": 3, "successes": 2})

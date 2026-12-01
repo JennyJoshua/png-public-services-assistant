@@ -164,9 +164,12 @@ async def start_source_refresh() -> None:
     app.state.started_at = time.monotonic()
     try:
         use_database = database_source_store_enabled()
-    except SourceStoreError:
+    except SourceStoreError as exc:
         app.state.source_store_mode = "database"
-        logger.exception("Invalid source-store configuration; retrieval will fail closed.")
+        logger.error(
+            "Invalid source-store configuration; retrieval will fail closed. error_type=%s",
+            type(exc).__name__,
+        )
         return
 
     if use_database:
@@ -176,10 +179,13 @@ async def start_source_refresh() -> None:
             app.state.active_source_count = len(pages)
             app.state.source_store_ready = bool(pages)
             logger.info("Durable source store startup completed; active evidence pages=%s.", len(pages))
-        except Exception:
+        except Exception as exc:
             app.state.source_store_ready = False
             app.state.active_source_count = 0
-            logger.exception("Durable source store unavailable at startup; retrieval will fail closed.")
+            logger.error(
+                "Durable source store unavailable at startup; retrieval will fail closed. error_type=%s",
+                type(exc).__name__,
+            )
         return
 
     app.state.source_store_mode = "memory"
@@ -187,10 +193,13 @@ async def start_source_refresh() -> None:
         result = await refresh_sources()
         app.state.active_source_count = int(result.get("cached", 0))
         app.state.source_store_ready = app.state.active_source_count > 0
-    except Exception:
+    except Exception as exc:
         app.state.source_store_ready = False
         app.state.active_source_count = 0
-        logger.exception("Initial source refresh failed; starting API with the available cache.")
+        logger.error(
+            "Initial source refresh failed; starting API with the available cache. error_type=%s",
+            type(exc).__name__,
+        )
     app.state.source_refresh_task = asyncio.create_task(refresh_loop())
 
 @app.on_event("shutdown")
