@@ -163,6 +163,7 @@ def test_fetch_one_stops_when_download_exceeds_configured_byte_limit(monkeypatch
 
 
 def test_refresh_failure_preserves_last_good_in_memory_copy(monkeypatch):
+    _mock_public_dns(monkeypatch)
     from app import source_content
 
     source = SOURCES[0]
