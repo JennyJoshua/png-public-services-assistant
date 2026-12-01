@@ -59,3 +59,11 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_SERVER_URL: ${{ github.server_url }}
         run: python -m app.source_refresh_runner
+
+      - name: Monitor source freshness and expiry
+        if: steps.credentials.outputs.configured == 'true'
+        working-directory: backend
+        env:
+          SUPABASE_DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL }}
+          SOURCE_STORE_MODE: database
+        run: python -m app.source_freshness_monitor
