@@ -31,7 +31,7 @@ def test_ambiguous_follow_up_requests_clarification_without_fetching(monkeypatch
     result = asyncio.run(rag.retrieve_answer("What about that?"))
     assert result["citations"] == []
     assert "clarify" in result["answer"].lower()
-    assert any("needs clarification" in warning for warning in result["warnings"])
+    assert any("lacks its previous topic" in warning for warning in result["warnings"])
 
 
 def test_sufficient_active_class_a_evidence_allows_one_verified_model_answer(monkeypatch):
