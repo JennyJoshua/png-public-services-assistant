@@ -160,3 +160,8 @@ The existing accepted version pointer and retrieval behaviour are preserved in
 this batch; changing live retrieval eligibility is a separate, explicitly
 controlled change. No approval gate is bypassed and no schema migration is
 required.
+
+
+## Automated source-governance intelligence
+
+The daily workflow runs a separate read-only trend monitor across refresh runs, per-source outcomes, exceptions, and assessment decisions. It reports recurring failures, repeated holds/exclusions, repeated conflict decisions, recovered exceptions, sources with multiple open exceptions, and exceptions unresolved for at least seven days. It analyses the most recent 90 days, with bounded samples of up to 5,000 records per stream. The report contains source keys, controlled categories, counts, and ages only; it excludes page text, raw URLs, raw exception details, and database diagnostics. Recurrence and ageing thresholds are diagnostic signals only. The monitor does not alter approvals, source status, retry schedules, exception state, active-version pointers, or live retrieval. No schema migration or new secret is required.
