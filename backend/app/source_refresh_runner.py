@@ -85,6 +85,15 @@ def _scope_statement(institution: str, topic: str) -> str:
     )
 
 
+def _assessment_outcome(action: AssessmentAction, *, same_active_content: bool) -> str:
+    """Keep unchanged content distinct from a failed governance revalidation."""
+    if action is AssessmentAction.ACTIVATE:
+        return "unchanged" if same_active_content else "activated"
+    if action is AssessmentAction.HOLD:
+        return "held"
+    return "excluded"
+
+
 async def _fetch_source_verification_documents(
     source: Any,
     primary_page: dict[str, Any],
@@ -328,7 +337,8 @@ async def _resolve_exception_category(cursor: Any, source_id: Any, category: str
     """, (now, now, source_id, category))
 
 
-async def _resolve_exceptions(cursor: Any, source_id: Any, now: datetime) -> None:
+async def _resolve_exceptions(cursor: Any, source_id: Any, now: datetime) -> int:
+    """Resolve open governance exceptions and return the number recovered."""
     await cursor.execute(
         """
         update private.source_exceptions
@@ -337,6 +347,7 @@ async def _resolve_exceptions(cursor: Any, source_id: Any, now: datetime) -> Non
         """,
         (now, now, source_id),
     )
+    return max(0, int(cursor.rowcount or 0))
 
 
 async def _record_fetch_failure(pool: Any, *, source_row: dict[str, Any], run_id: Any, status: dict[str, Any]) -> dict[str, Any]:
@@ -405,9 +416,13 @@ async def _persist_assessment(
                 # Resolve the fetch fault independently; assessment may still hold content.
                 await _resolve_exception_category(cursor, source_id, "fetch_failed", now)
                 active_version_id = current["active_version_id"]
-                if source_row.get("active_content_sha256") == content_hash and active_version_id:
+                same_active_content = bool(
+                    active_version_id
+                    and source_row.get("active_content_sha256") == content_hash
+                )
+                resolved_exception_count = 0
+                if same_active_content:
                     version_id = active_version_id
-                    outcome = "unchanged"
                 else:
                     await cursor.execute(
                         """
@@ -492,8 +507,12 @@ async def _persist_assessment(
                                 now + REFRESH_INTERVAL, now, source_id,
                             ),
                         )
-                        outcome = "activated"
-                        await _resolve_exceptions(cursor, source_id, now)
+                        outcome = _assessment_outcome(
+                            decision.action, same_active_content=same_active_content
+                        )
+                        resolved_exception_count = await _resolve_exceptions(
+                            cursor, source_id, now
+                        )
                     elif action == AssessmentAction.HOLD.value:
                         await cursor.execute(
                             """
@@ -518,21 +537,23 @@ async def _persist_assessment(
                                 now + RETRY_INTERVAL, now, source_id,
                             ),
                         )
-                        outcome = "held"
-                        if source_row.get("active_content_sha256") != content_hash:
-                            await _upsert_exception(
-                                cursor,
-                                source_id=source_id,
-                                version_id=version_id,
-                                run_id=run_id,
-                                category="assessment_hold",
-                                details={
-                                    "reasons": list(decision.reasons),
-                                    "hard_gates": decision.hard_gates,
-                                    "policy_version": decision.policy_version,
-                                },
-                                now=now,
-                            )
+                        outcome = _assessment_outcome(
+                            decision.action, same_active_content=same_active_content
+                        )
+                        await _upsert_exception(
+                            cursor,
+                            source_id=source_id,
+                            version_id=version_id,
+                            run_id=run_id,
+                            category="assessment_hold",
+                            details={
+                                "reasons": list(decision.reasons),
+                                "hard_gates": decision.hard_gates,
+                                "policy_version": decision.policy_version,
+                                "active_version_preserved": same_active_content,
+                            },
+                            now=now,
+                        )
                     else:
                         await cursor.execute(
                             """
@@ -559,7 +580,9 @@ async def _persist_assessment(
                                 now + RETRY_INTERVAL, now, source_id,
                             ),
                         )
-                        outcome = "excluded"
+                        outcome = _assessment_outcome(
+                            decision.action, same_active_content=same_active_content
+                        )
                         await _upsert_exception(
                             cursor,
                             source_id=source_id,
@@ -570,6 +593,7 @@ async def _persist_assessment(
                                 "reasons": list(decision.reasons),
                                 "hard_gates": decision.hard_gates,
                                 "policy_version": decision.policy_version,
+                                "active_version_preserved": same_active_content,
                             },
                             now=now,
                         )
@@ -589,18 +613,6 @@ async def _persist_assessment(
                         Jsonb(audit_input),
                     ),
                 )
-                if outcome == "unchanged":
-                    await cursor.execute(
-                        """
-                        update private.source_registry
-                        set last_attempt_at = %s, last_success_at = %s,
-                            next_refresh_at = %s, updated_at = %s
-                        where id = %s
-                        """,
-                        (now, fetched_at, now + REFRESH_INTERVAL, now, source_id),
-                    )
-                    await _resolve_exceptions(cursor, source_id, now)
-
                 await cursor.execute(
                     """
                     insert into private.source_refresh_results
@@ -612,7 +624,10 @@ async def _persist_assessment(
                         200, str(page["final_url"]),
                     ),
                 )
-                return outcome
+                return {
+                    "outcome": outcome,
+                    "resolved_exception_count": resolved_exception_count,
+                }
 
 
 async def _finish_run(
@@ -670,6 +685,7 @@ async def run_source_refresh(
         "unchanged_count": 0,
         "retry_scheduled_count": 0,
         "persistent_failure_count": 0,
+        "recovered_exception_count": 0,
     }
 
     items: list[dict[str, Any]] = []
@@ -730,7 +746,7 @@ async def run_source_refresh(
             decision, audit_input = _build_assessment(
                 source, page, verification, source_row.get("active_extracted_text")
             )
-            outcome = await _persist_assessment(
+            persisted = await _persist_assessment(
                 pool,
                 source_row=source_row,
                 source=source,
@@ -739,8 +755,17 @@ async def run_source_refresh(
                 decision=decision,
                 audit_input=audit_input,
             )
+            outcome = persisted["outcome"]
+            recovered = int(persisted["resolved_exception_count"])
+            counts["recovered_exception_count"] += recovered
             impact = audit_input.get("change_impact", {}).get("category", "not_assessed")
-            items.append({"source_key": source_row["source_key"], "outcome": outcome, "change_impact": impact, "reasons": list(decision.reasons) if outcome in {"held", "excluded"} else []})
+            items.append({
+                "source_key": source_row["source_key"],
+                "outcome": outcome,
+                "change_impact": impact,
+                "recovered_exception_count": recovered,
+                "reasons": list(decision.reasons) if outcome in {"held", "excluded"} else [],
+            })
             if outcome == "activated":
                 counts["activated_count"] += 1
             elif outcome == "held":
