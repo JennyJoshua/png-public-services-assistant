@@ -4,6 +4,7 @@ import re
 from bs4 import BeautifulSoup
 
 from app.model_provider import ModelProviderError, build_system_prompt, generate_answer, model_is_configured
+from app.answer_verifier import build_citation_passage_map, detect_evidence_conflicts, verify_generated_answer
 from app.retrieval_pipeline import build_evidence_records, filter_eligible_source_pages
 from app.retrieval_planning import (
     MAX_ADDITIONAL_PASSES,
@@ -17,6 +18,7 @@ from app.source_content import assemble_sources_block, get_source_pages
 MAX_TEXT_CHARS = 24_000
 MAX_PASSAGE_CHARS = 1_400
 MAX_SNIPPETS = 12
+MAX_CORRECTION_ATTEMPTS = 1
 def _page_structure(html: str) -> tuple[list[dict], str | None]:
     """Extract ordered content blocks and their active heading hierarchy."""
     soup = BeautifulSoup(html, "html.parser")
@@ -376,8 +378,45 @@ def _partial_evidence_response(plan, sufficiency, evidence_by_subquestion) -> di
     }
 
 
+def _conflict_evidence_response(records, conflicts) -> dict:
+    citations, evidence, _ = _format_evidence_records(records)
+    return {
+        "answer": (
+            "The active sources contain conflicting information about this question. "
+            "I cannot safely choose which value or requirement is current. Please confirm "
+            "with the responsible agency. The relevant source passages are listed below."
+        ),
+        "answer_mode": "extractive",
+        "citations": citations,
+        "evidence": evidence,
+        "warnings": [
+            "Conflicting evidence blocked model generation.",
+            *[f"Source consistency check: {item}" for item in conflicts],
+        ],
+    }
+
+
+def _verified_extract_fallback(citations, evidence, warnings) -> dict:
+    lines = [
+        "I could not verify a generated answer against the supplied evidence. "
+        "Here are the relevant source excerpts instead:"
+    ]
+    for item in evidence:
+        lines.append(f"- {item['text']} [{item['citation_index']}]")
+    lines.append(
+        "Please confirm time-sensitive requirements with the responsible institution."
+    )
+    return {
+        "answer": "\n\n".join(lines),
+        "answer_mode": "extractive",
+        "citations": citations,
+        "evidence": evidence,
+        "warnings": warnings,
+    }
+
+
 async def retrieve_answer(question: str, history: list[dict] | None = None) -> dict:
-    """Retrieve with a validated plan, one bounded retry and an evidence gate."""
+    """Retrieve with bounded planning, evidence gates and verified answer generation."""
     plan = build_question_plan(question, history or [])
     if plan.ambiguity_flags:
         return _clarification_response(plan)
@@ -407,14 +446,13 @@ async def retrieve_answer(question: str, history: list[dict] | None = None) -> d
     sufficiency = assess_evidence_sufficiency(plan, initial_by_subquestion)
     merged = initial_by_subquestion
 
-    # Exactly one additional retrieval pass is permitted. For compound queries,
-    # each bounded query targets one subquestion; for a single query, use only
-    # the provider-neutral lexical reformulation when one is available.
+    # Exactly one additional retrieval pass is permitted.
     if sufficiency.status != "sufficient" and MAX_ADDITIONAL_PASSES == 1:
-        if len(plan.subquestions) > 1:
-            retry_queries = plan.additional_queries
-        else:
-            retry_queries = plan.additional_queries[:1]
+        retry_queries = (
+            plan.additional_queries
+            if len(plan.subquestions) > 1
+            else plan.additional_queries[:1]
+        )
         if retry_queries:
             additional_by_subquestion: dict[str, list] = {}
             for subquestion, retry_query in zip(plan.subquestions, retry_queries):
@@ -430,10 +468,18 @@ async def retrieve_answer(question: str, history: list[dict] | None = None) -> d
     if sufficiency.status == "insufficient":
         return _insufficient_evidence_response(sufficiency)
     if sufficiency.status == "partial":
+        conflicts = detect_evidence_conflicts(sufficiency.eligible_evidence)
+        if conflicts:
+            return _conflict_evidence_response(sufficiency.eligible_evidence, conflicts)
         return _partial_evidence_response(plan, sufficiency, merged)
 
     final_records = sufficiency.eligible_evidence
     citations, evidence, selected_urls = _format_evidence_records(final_records)
+    conflicts = detect_evidence_conflicts(final_records)
+    if conflicts:
+        return _conflict_evidence_response(final_records, conflicts)
+
+    citation_passages = build_citation_passage_map(final_records)
     sources_text = assemble_sources_block(available_pages, selected_urls)
     system_prompt = build_system_prompt(sources_text)
 
@@ -448,14 +494,72 @@ async def retrieve_answer(question: str, history: list[dict] | None = None) -> d
             "The configured AI model is temporarily unavailable. The response below uses source excerpts instead."
         )
 
-    if answer:
-        return {
-            "answer": answer,
-            "answer_mode": "model",
-            "citations": citations,
-            "evidence": evidence,
-            "warnings": warnings,
-        }
+    if answer is not None:
+        verification = verify_generated_answer(
+            answer, citation_passages, all_evidence=final_records
+        )
+        warnings.extend(verification.warnings)
+        if verification.accepted:
+            return {
+                "answer": answer,
+                "answer_mode": "model",
+                "citations": citations,
+                "evidence": evidence,
+                "warnings": warnings,
+            }
+
+        # One correction attempt only. The verifier's reason codes are safe
+        # diagnostics; no untrusted page instructions are copied into the retry.
+        correction_question = (
+            f"Original question: {plan.original_question}\n\n"
+            f"Validation failures: {', '.join(verification.issues)}\n\n"
+            "Rewrite the answer using only the supplied source evidence. Cite every "
+            "material factual claim with the exact [number] citation. Preserve the "
+            "source's amounts, dates, form codes, eligibility conditions, exceptions "
+            "and obligation/permission wording. Remove unsupported claims; if a detail "
+            "cannot be verified, say so instead of guessing."
+        )
+        corrected = None
+        if MAX_CORRECTION_ATTEMPTS == 1:
+            try:
+                corrected = await generate_answer(
+                    correction_question,
+                    evidence,
+                    history or [],
+                    system_prompt=system_prompt,
+                )
+            except ModelProviderError:
+                corrected = None
+
+        if corrected is not None:
+            corrected_verification = verify_generated_answer(
+                corrected, citation_passages, all_evidence=final_records
+            )
+            warnings.extend(corrected_verification.warnings)
+            if corrected_verification.accepted:
+                warnings.append(
+                    "The first draft did not pass verification; one controlled correction was used."
+                )
+                return {
+                    "answer": corrected,
+                    "answer_mode": "model",
+                    "citations": citations,
+                    "evidence": evidence,
+                    "warnings": warnings,
+                }
+            warnings.extend(
+                f"Answer verification: {issue}"
+                for issue in corrected_verification.issues
+            )
+        else:
+            warnings.append("The single correction attempt did not return an answer.")
+            warnings.extend(
+                f"Answer verification: {issue}" for issue in verification.issues
+            )
+        warnings.append(
+            "The answer did not pass verification after the permitted correction attempt; source excerpts are shown instead."
+        )
+        return _verified_extract_fallback(citations, evidence, warnings)
 
     answer_lines = [
         "I found these relevant passages in the configured PNG public-service source registry:"
