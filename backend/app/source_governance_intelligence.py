@@ -10,7 +10,7 @@ WINDOW_DAYS=90
 QUERIES=(
 """select id,status,started_at from private.source_refresh_runs where started_at >= now()-interval '90 days' order by started_at desc limit 5000""",
 """select r.source_key,r.source_class,r.status as registry_status,x.outcome,x.created_at,x.error_code from private.source_refresh_results x join private.source_registry r on r.id=x.source_id where x.created_at >= now()-interval '90 days' order by x.created_at desc limit 5000""",
-"""select r.source_key,r.source_class,r.status as registry_status,e.category,e.severity,e.status as exception_status,e.attempt_count,e.first_seen_at,e.last_seen_at,e.resolved_at from private.source_exceptions e join private.source_registry r on r.id=e.source_id where e.first_seen_at >= now()-interval '90 days' or e.status in ('open','retrying') order by e.last_seen_at desc limit 5000""",
+"""select r.source_key,r.source_class,r.status as registry_status,e.category,e.severity,e.status as exception_status,e.attempt_count,e.first_seen_at,e.last_seen_at,e.resolved_at,e.details from private.source_exceptions e join private.source_registry r on r.id=e.source_id where e.first_seen_at >= now()-interval '90 days' or e.status in ('open','retrying') order by e.last_seen_at desc limit 5000""",
 """select r.source_key,r.source_class,r.status as registry_status,d.action,d.decided_at,d.reasons,d.assessment_input from private.source_assessment_decisions d join private.source_registry r on r.id=d.source_id where d.decided_at >= now()-interval '90 days' order by d.decided_at desc limit 5000"""
 )
 def _dt(value:Any)->datetime|None:
@@ -62,6 +62,33 @@ def prioritise_source_risks(*,source_metrics:dict[str,dict],now:datetime)->list[
         if conflicts>=2:score+=8;factors.append("repeated_conflict_decisions+8")
         priorities.append({"source_key":_safe(source),"priority":_risk_level(score),"score":score,"source_class":cls,"registry_status":status,"open_exception_count":count,"max_open_severity":sev,"oldest_open_age_days":age,"max_attempt_count":attempts,"failure_count":failures,"hold_or_exclude_count":holds,"conflict_decision_count":conflicts,"factors":factors})
     return sorted(priorities,key=lambda x:(-x["score"],x["source_key"]))
+
+def build_remediation_recommendations(*,source_metrics:dict[str,dict],risk_priorities:list[dict])->list[dict[str,Any]]:
+    """Return safe, deterministic next-step guidance; never execute remediation."""
+    recommendations=[]
+    for priority in risk_priorities:
+        metrics=source_metrics.get(priority["source_key"], {})
+        categories=metrics.get("open_exception_categories", {})
+        reasons=metrics.get("open_exception_reason_codes", {})
+        actions=[]
+        if categories.get("fetch_failed"):
+            transient=any(code.startswith(("transient_http_", "transient_network_", "transient_fetch_")) for code in reasons)
+            permanent=any(code.startswith(("permanent_http_", "permanent_content_")) for code in reasons)
+            if transient:
+                actions.append("retry_when_existing_schedule_is_due")
+            elif permanent:
+                actions.append("retain_exception_and_recheck_on_existing_monthly_schedule")
+            else:
+                actions.append("follow_existing_fetch_retry_policy")
+        if categories.get("assessment_hold") or categories.get("assessment_excluded"):
+            actions.append("preserve_assessment_hold_and_reassess_with_existing_evidence_gates")
+        if categories.get("assessment_hold") and any("conflict" in code for code in reasons):
+            actions.append("keep_conflict_blocked_until_official_documents_resolve_it")
+        if not actions:
+            actions.append("continue_existing_scheduled_revalidation")
+        recommendations.append({"source_key":priority["source_key"],"priority":priority["priority"],"score":priority["score"],"open_exception_count":priority["open_exception_count"],"actions":actions,"automatic_state_change":False})
+    return recommendations
+
 def analyse_governance_trends(*,runs:list[dict],results:list[dict],exceptions:list[dict],decisions:list[dict],now:datetime)->dict:
     if not now.tzinfo or now.utcoffset() is None:raise ValueError("now must be timezone-aware")
     cutoff=now.astimezone(timezone.utc)-timedelta(days=WINDOW_DAYS)
@@ -86,6 +113,15 @@ def analyse_governance_trends(*,runs:list[dict],results:list[dict],exceptions:li
             sev=_safe(row.get("severity"))
             if severity_rank.get(sev,0)>severity_rank.get(m["max_open_severity"],0):m["max_open_severity"]=sev
             attempts=max(0,int(row.get("attempt_count") or 0));m["max_attempt_count"]=max(m["max_attempt_count"],attempts)
+            categories=m.setdefault("open_exception_categories", {})
+            categories[category]=categories.get(category, 0)+1
+            details=row.get("details") if isinstance(row.get("details"),dict) else {}
+            reason_values=[details.get("reason_code")] + (details.get("reasons", []) if isinstance(details.get("reasons"), list) else [])
+            codes=m.setdefault("open_exception_reason_codes", {})
+            for raw_reason in reason_values:
+                reason=_safe(raw_reason)
+                if reason != "unknown":
+                    codes[reason]=codes.get(reason, 0)+1
             age=(now.astimezone(timezone.utc)-first).days if first else None
             if age is not None:
                 m["oldest_open_age_days"]=max(m["oldest_open_age_days"],max(0,age))
@@ -100,7 +136,7 @@ def analyse_governance_trends(*,runs:list[dict],results:list[dict],exceptions:li
             if audit.get("cross_document_conflicts") or any("conflict" in str(x).lower() for x in rs):conflicts[source]+=1;metrics[source]["conflict_decision_count"]+=1
     recurring=[{"source_key":s,"failure_count":c["fetch_failed"]+c["processing_failed"]} for s,c in sorted(per_source.items()) if c["fetch_failed"]+c["processing_failed"]>=2]
     repeated=[{"source_key":s,"hold_or_exclude_count":c["held"]+c["excluded"]} for s,c in sorted(per_source.items()) if c["held"]+c["excluded"]>=2]
-    return {"window_days":WINDOW_DAYS,"run_count":len(runs),"outcome_counts":dict(sorted(outcomes.items())),"decision_counts":dict(sorted(actions.items())),"recovered_exception_count":recovered,"open_exception_counts":dict(sorted(open_categories.items())),"recurring_failures":recurring,"repeated_holds_or_exclusions":repeated,"repeated_conflicts":[{"source_key":s,"conflict_decision_count":n} for s,n in sorted(conflicts.items()) if n>=2],"persistent_exception_sources":[{"source_key":s,"open_exception_count":sum(c.values())} for s,c in sorted(open_sources.items()) if sum(c.values())>=2],"failure_reason_counts":dict(sorted(reasons.items())),"aged_open_exceptions":sorted(aged,key=lambda x:(-x["age_days"],x["source_key"])),"risk_priorities":prioritise_source_risks(source_metrics=dict(metrics),now=now)}
+    return {"window_days":WINDOW_DAYS,"run_count":len(runs),"outcome_counts":dict(sorted(outcomes.items())),"decision_counts":dict(sorted(actions.items())),"recovered_exception_count":recovered,"open_exception_counts":dict(sorted(open_categories.items())),"recurring_failures":recurring,"repeated_holds_or_exclusions":repeated,"repeated_conflicts":[{"source_key":s,"conflict_decision_count":n} for s,n in sorted(conflicts.items()) if n>=2],"persistent_exception_sources":[{"source_key":s,"open_exception_count":sum(c.values())} for s,c in sorted(open_sources.items()) if sum(c.values())>=2],"failure_reason_counts":dict(sorted(reasons.items())),"aged_open_exceptions":sorted(aged,key=lambda x:(-x["age_days"],x["source_key"])),"risk_priorities":prioritise_source_risks(source_metrics=dict(metrics),now=now),"remediation_recommendations":build_remediation_recommendations(source_metrics=dict(metrics),risk_priorities=prioritise_source_risks(source_metrics=dict(metrics),now=now))}
 def build_governance_intelligence_report(data:dict)->str:
     lines=["## Automated source-governance intelligence","",f"- **Analysis window:** {int(data.get('window_days',90))} days",f"- **Refresh runs analysed:** {int(data.get('run_count',0))}",f"- **Exceptions recovered:** {int(data.get('recovered_exception_count',0))}","","### Refresh outcomes","","| Outcome | Count |","|---|---:|"]
     for key,value in sorted(data.get("outcome_counts",{}).items()):lines.append(f"| `{_safe(key)}` | {int(value)} |")
@@ -112,6 +148,12 @@ def build_governance_intelligence_report(data:dict)->str:
     else:lines.append("| low | 0 | — | No source risk signals available |")
     for heading,key,metric in [("Recurring failures","recurring_failures","failure_count"),("Repeated holds or exclusions","repeated_holds_or_exclusions","hold_or_exclude_count"),("Repeated conflict decisions","repeated_conflicts","conflict_decision_count"),("Sources with multiple open exceptions","persistent_exception_sources","open_exception_count")]:
         lines+=["",f"### {heading}"];items=data.get(key,[]);lines+=([f"- `{_safe(x.get('source_key'))}`: {int(x.get(metric,0))}" for x in items] if items else ["- None detected in the available window"])
+
+    lines+=["","### Safe remediation recommendations","","Recommendations are guidance only. Existing retry schedules and assessment gates remain in force; no state change is performed.","","| Priority | Source key | Recommended next step | Automatic state change |","|---|---|---|---|"]
+    recommendations=data.get("remediation_recommendations",[])
+    if recommendations:
+        for item in recommendations[:25]: lines.append("| {} | `{}` | {} | no |".format(_safe(item.get("priority")),_safe(item.get("source_key")),_safe(";".join(item.get("actions",[])))))
+    else: lines.append("| low | — | Continue existing scheduled revalidation | no |")
     lines+=["","### Long-running open exceptions","","| Source | Category | Severity | Age (days) | Attempts |","|---|---|---|---:|---:|"]
     aged=data.get("aged_open_exceptions",[])
     if aged:

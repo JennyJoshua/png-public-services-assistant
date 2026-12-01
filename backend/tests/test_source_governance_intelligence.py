@@ -33,3 +33,30 @@ def test_report_shows_ranked_priorities_and_explains_limitations():
  report=build_governance_intelligence_report({"window_days":90,"run_count":1,"recovered_exception_count":0,"outcome_counts":{"fetch_failed":2},"risk_priorities":[{"source_key":"agency_a","priority":"high","score":75,"factors":["critical+25"]}],"recurring_failures":[],"repeated_holds_or_exclusions":[],"repeated_conflicts":[],"persistent_exception_sources":[],"aged_open_exceptions":[]})
  assert "Source risk priorities" in report and "agency_a" in report
  assert "do not establish service criticality" in report and "https://" not in report
+
+
+def test_remediation_recommendations_only_suggest_existing_safe_paths():
+ from app.source_governance_intelligence import build_remediation_recommendations
+ priorities=[
+  {"source_key":"transient","priority":"watch","score":20,"open_exception_count":1},
+  {"source_key":"conflict","priority":"high","score":80,"open_exception_count":1},
+  {"source_key":"permanent","priority":"elevated","score":45,"open_exception_count":1},
+ ]
+ metrics={
+  "transient":{"open_exception_categories":{"fetch_failed":1},"open_exception_reason_codes":{"transient_http_503":1}},
+  "conflict":{"open_exception_categories":{"assessment_hold":1},"open_exception_reason_codes":{"unresolved_conflict":1}},
+  "permanent":{"open_exception_categories":{"fetch_failed":1},"open_exception_reason_codes":{"permanent_http_404":1}},
+ }
+ result=build_remediation_recommendations(source_metrics=metrics,risk_priorities=priorities)
+ by_source={item["source_key"]:item for item in result}
+ assert "retry_when_existing_schedule_is_due" in by_source["transient"]["actions"]
+ assert "keep_conflict_blocked_until_official_documents_resolve_it" in by_source["conflict"]["actions"]
+ assert "retain_exception_and_recheck_on_existing_monthly_schedule" in by_source["permanent"]["actions"]
+ assert all(item["automatic_state_change"] is False for item in result)
+
+
+def test_remediation_defaults_to_existing_revalidation_without_open_category():
+ from app.source_governance_intelligence import build_remediation_recommendations
+ result=build_remediation_recommendations(source_metrics={},risk_priorities=[{"source_key":"a","priority":"low","score":0,"open_exception_count":0}])
+ assert result[0]["actions"]==["continue_existing_scheduled_revalidation"]
+ assert result[0]["automatic_state_change"] is False
