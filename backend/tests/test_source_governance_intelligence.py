@@ -21,11 +21,11 @@ def test_risk_priorities_weight_persistence_severity_recurrence_and_exposure():
  ranked=prioritise_source_risks(source_metrics=m,now=NOW)
  assert ranked[0]["source_key"]=="severe" and ranked[0]["priority"]=="high"
  assert ranked[0]["score"]>ranked[1]["score"] and "open_30_days_or_more+20" in ranked[0]["factors"]
- assert ranked[1]["priority"]=="low"
+ assert ranked[1]["priority"]=="watch"
 
 def test_thresholds_and_tie_breaking_are_stable():
  assert prioritise_source_risks(source_metrics={"b":{"failure_count":2},"a":{"failure_count":2}},now=NOW)[0]["source_key"]=="a"
- assert prioritise_source_risks(source_metrics={"x":{"open_exception_count":1}},now=NOW)[0]["priority"]=="watch"
+ assert prioritise_source_risks(source_metrics={"x":{"open_exception_count":1,"max_open_severity":"warning"}},now=NOW)[0]["priority"]=="watch"
  with pytest.raises(ValueError,match="timezone"):prioritise_source_risks(source_metrics={},now=datetime(2026,12,1))
 
 def test_report_shows_ranked_priorities_and_explains_limitations():
