@@ -113,3 +113,29 @@ even if the new content is still held by source assessment. Assessment exception
 remain independent and are only resolved by the existing successful activation
 or unchanged-accepted-version path. Existing activation hard gates are unchanged.
 This batch requires no schema migration and does not change live RAG retrieval.
+
+
+## Automated source freshness and expiry monitoring
+
+The daily source-registry workflow now runs a separate read-only freshness monitor
+after the refresh step. It reports:
+
+- refresh schedules that are overdue or due within six hours;
+- explicit publication/effective/modified dates approaching the existing
+  five-year temporal-verification window (within 90 days);
+- explicit evidence dates beyond that five-year window;
+- active versions with missing or future fetch timestamps;
+- active sources with missing explicit document dates that need revalidation;
+  and
+- registered sources that are not currently active.
+
+The monitor reads the registry and immutable active-version metadata only. It
+does not write to Supabase, change source status, create approval decisions,
+move active-version pointers, or change live evidence retrieval. The five-year
+window is reused from `verify_temporal_signals`; it is a conservative freshness
+signal, not proof of legal validity. A missing date is reported as unknown,
+not silently treated as current or expired.
+
+The GitHub Actions summary contains source keys, status codes, counts, and
+explicit evidence dates only. It does not publish page text, raw URLs, or
+database diagnostics. No schema migration or new secret is required.
