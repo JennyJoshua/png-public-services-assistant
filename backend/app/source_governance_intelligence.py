@@ -116,10 +116,12 @@ def analyse_governance_trends(*,runs:list[dict],results:list[dict],exceptions:li
             categories=m.setdefault("open_exception_categories", {})
             categories[category]=categories.get(category, 0)+1
             details=row.get("details") if isinstance(row.get("details"),dict) else {}
-            reason=_safe(details.get("reason_code"))
-            if reason != "unknown":
-                codes=m.setdefault("open_exception_reason_codes", {})
-                codes[reason]=codes.get(reason, 0)+1
+            reason_values=[details.get("reason_code")] + (details.get("reasons", []) if isinstance(details.get("reasons"), list) else [])
+            codes=m.setdefault("open_exception_reason_codes", {})
+            for raw_reason in reason_values:
+                reason=_safe(raw_reason)
+                if reason != "unknown":
+                    codes[reason]=codes.get(reason, 0)+1
             age=(now.astimezone(timezone.utc)-first).days if first else None
             if age is not None:
                 m["oldest_open_age_days"]=max(m["oldest_open_age_days"],max(0,age))
