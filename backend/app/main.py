@@ -307,6 +307,6 @@ async def chat(request: ChatRequest) -> dict:
             request.question.strip(),
             [message.model_dump() for message in request.history],
         )
-        return {"request_id": getattr(request.state, "request_id", str(uuid.uuid4())), **result}
+        return {"request_id": str(uuid.uuid4()), **result}
     finally:
         semaphore.release()
