@@ -8,10 +8,12 @@ from typing import Mapping, Sequence
 
 from app.retrieval_contracts import EvidencePassage, SourceClass, SourceStatus
 from app.retrieval_terms import query_tokens
+from app.jurisdiction import jurisdiction_matches
 
 MAX_QUESTION_CHARS = 1200
 MAX_SUBQUESTIONS = 3
 MAX_ADDITIONAL_PASSES = 1
+DEFAULT_JURISDICTION = "Papua New Guinea"
 
 _STOP_WORDS = {
     "a", "an", "and", "are", "as", "at", "be", "by", "can", "could",
@@ -96,12 +98,25 @@ def _expand_query(value: str) -> str:
 def _jurisdiction(value: str) -> str | None:
     lowered = value.lower()
     for phrase, label in (
+        ("gulf province", "Gulf Province, Papua New Guinea"),
         ("papua new guinea", "Papua New Guinea"),
         ("png", "Papua New Guinea"),
-        ("gulf province", "Gulf Province, Papua New Guinea"),
         ("fiji", "Fiji"),
         ("solomon islands", "Solomon Islands"),
         ("vanuatu", "Vanuatu"),
+        ("australia", "Australia"),
+        ("new zealand", "New Zealand"),
+        ("indonesia", "Indonesia"),
+        ("philippines", "Philippines"),
+        ("singapore", "Singapore"),
+        ("samoa", "Samoa"),
+        ("tonga", "Tonga"),
+        ("nauru", "Nauru"),
+        ("kiribati", "Kiribati"),
+        ("tuvalu", "Tuvalu"),
+        ("palau", "Palau"),
+        ("micronesia", "Micronesia"),
+        ("timor-leste", "Timor-Leste"),
     ):
         if re.search(rf"\b{re.escape(phrase)}\b", lowered):
             return label
@@ -117,6 +132,7 @@ class QuestionPlan:
     additional_queries: tuple[str, ...]
     high_impact: bool
     high_impact_subquestions: tuple[str, ...] = ()
+    jurisdiction_explicit: bool = False
     ambiguity_flags: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
@@ -136,6 +152,8 @@ class QuestionPlan:
             raise ValueError("QuestionPlan subquestions must be unique.")
         if not set(self.high_impact_subquestions).issubset(set(self.subquestions)):
             raise ValueError("High-impact subquestions must belong to the plan.")
+        if self.jurisdiction_explicit and not self.jurisdiction:
+            raise ValueError("An explicit jurisdiction must be present.")
 
 
 @dataclass(frozen=True)
@@ -145,6 +163,7 @@ class EvidenceSufficiency:
     missing_subquestions: tuple[str, ...]
     eligible_evidence: tuple[EvidencePassage, ...]
     reason_codes: tuple[str, ...]
+    warning_codes: tuple[str, ...] = ()
 
 
 def build_question_plan(
@@ -191,6 +210,13 @@ def build_question_plan(
     if too_many:
         flags.append("too_many_subquestions")
 
+    explicit_jurisdiction = _jurisdiction(retrieval_query)
+    jurisdiction = explicit_jurisdiction or DEFAULT_JURISDICTION
+    if explicit_jurisdiction and explicit_jurisdiction not in {
+        "Papua New Guinea", "Gulf Province, Papua New Guinea"
+    }:
+        flags.append("unsupported_jurisdiction")
+
     if len(clauses) > 1:
         # One retry query per independent subquestion, including unchanged
         # clauses; this preserves positional mapping during the single retry pass.
@@ -204,11 +230,12 @@ def build_question_plan(
     return QuestionPlan(
         original_question=original,
         retrieval_query=retrieval_query,
-        jurisdiction=_jurisdiction(retrieval_query),
+        jurisdiction=jurisdiction,
         subquestions=tuple(clauses),
         additional_queries=additional[:MAX_SUBQUESTIONS],
         high_impact=bool(_HIGH_IMPACT.search(retrieval_query)),
         high_impact_subquestions=high_impact_subquestions,
+        jurisdiction_explicit=explicit_jurisdiction is not None,
         ambiguity_flags=tuple(dict.fromkeys(flags)),
     )
 
@@ -243,11 +270,13 @@ def assess_evidence_sufficiency(
     missing: list[str] = []
     eligible: dict[str, EvidencePassage] = {}
     reasons: list[str] = []
+    warnings: list[str] = []
 
     if plan.ambiguity_flags:
         return EvidenceSufficiency(
             "insufficient", (), plan.subquestions, (),
             tuple(f"question_{flag}" for flag in plan.ambiguity_flags),
+            (),
         )
 
     for subquestion in plan.subquestions:
@@ -263,6 +292,13 @@ def assess_evidence_sufficiency(
             if source.status is not SourceStatus.ACTIVE:
                 reasons.append("source_not_active")
                 continue
+            if plan.jurisdiction_explicit:
+                jurisdiction_result = jurisdiction_matches(plan.jurisdiction or "", source.jurisdiction)
+                if jurisdiction_result is None:
+                    warnings.append("source_jurisdiction_metadata_unknown")
+                elif not jurisdiction_result:
+                    reasons.append("source_jurisdiction_mismatch")
+                    continue
             if item.retrieved_at.tzinfo is None or item.retrieved_at.utcoffset() is None:
                 reasons.append("retrieval_timestamp_missing")
                 continue
@@ -312,4 +348,5 @@ def assess_evidence_sufficiency(
         missing_subquestions=tuple(missing),
         eligible_evidence=tuple(eligible.values()),
         reason_codes=tuple(dict.fromkeys(reasons)),
+        warning_codes=tuple(dict.fromkeys(warnings)),
     )

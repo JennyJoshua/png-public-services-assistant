@@ -49,7 +49,8 @@ def test_question_plan_preserves_explicit_jurisdiction_without_guessing():
     png = build_question_plan("What are the PNG business registration requirements?")
     unspecified = build_question_plan("What are the business registration requirements?")
     assert png.jurisdiction == "Papua New Guinea"
-    assert unspecified.jurisdiction is None
+    assert unspecified.jurisdiction == "Papua New Guinea"
+    assert unspecified.jurisdiction_explicit is False
 
 
 def test_question_plan_resolves_follow_up_using_only_prior_user_question():
@@ -197,3 +198,53 @@ def test_short_known_acronym_is_not_rejected_as_empty_context():
     plan = build_question_plan("NID")
     assert plan.ambiguity_flags == ()
     assert plan.subquestions == ("NID",)
+
+def test_explicit_non_png_jurisdiction_is_out_of_scope():
+    plan = build_question_plan("What are the passport fees in Fiji?")
+    assert plan.jurisdiction == "Fiji"
+    assert plan.jurisdiction_explicit is True
+    assert "unsupported_jurisdiction" in plan.ambiguity_flags
+
+
+def test_gulf_province_is_treated_as_a_png_jurisdiction():
+    plan = build_question_plan("What are the public service hours in Gulf Province?")
+    assert plan.jurisdiction == "Gulf Province, Papua New Guinea"
+    assert "unsupported_jurisdiction" not in plan.ambiguity_flags
+
+
+def test_explicit_jurisdiction_with_unknown_source_metadata_is_reported():
+    plan = build_question_plan("How do I find the agency contact office in PNG?")
+    item = make_evidence(
+        "The agency contact office information and service location.",
+        source_class=SourceClass.RECOGNISED_INSTITUTIONAL,
+    )
+    result = assess_evidence_sufficiency(plan, {plan.subquestions[0]: [item]})
+    assert result.status == "sufficient"
+    assert "source_jurisdiction_metadata_unknown" in result.warning_codes
+
+
+def test_known_mismatched_source_jurisdiction_cannot_satisfy_question():
+    plan = build_question_plan("How do I find the agency contact office in PNG?")
+    source = SourceRecord(
+        institution="Recognised Institution",
+        title="Contact",
+        url="https://agency.gov.fj/contact",
+        source_class=SourceClass.RECOGNISED_INSTITUTIONAL,
+        status=SourceStatus.ACTIVE,
+        jurisdiction="Fiji",
+        last_fetched_at=NOW,
+        last_reviewed_at=NOW,
+    )
+    item = EvidencePassage(
+        source=source,
+        document_id="doc-fiji",
+        document_url=source.url,
+        document_content_hash="c" * 64,
+        passage_index=0,
+        section_path=("Contact",),
+        text="The agency contact office information and service location.",
+        retrieved_at=NOW,
+    )
+    result = assess_evidence_sufficiency(plan, {plan.subquestions[0]: [item]})
+    assert result.status == "insufficient"
+    assert "source_jurisdiction_mismatch" in result.reason_codes

@@ -10,7 +10,7 @@ from app.retrieval_contracts import EvidencePassage, SourceClass, SourceRecord, 
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
 
-def evidence(text, *, source_class=SourceClass.APPROVED_AUTHORITATIVE, status=SourceStatus.ACTIVE, url="https://pngcir.gov.pg/fees", institution="PNGCIR", publication_date="2026-11-20"):
+def evidence(text, *, source_class=SourceClass.APPROVED_AUTHORITATIVE, status=SourceStatus.ACTIVE, url="https://pngcir.gov.pg/fees", institution="PNGCIR", publication_date="2026-11-20", jurisdiction=None):
     source = SourceRecord(
         institution=institution,
         title="Official public-service guidance",
@@ -18,6 +18,7 @@ def evidence(text, *, source_class=SourceClass.APPROVED_AUTHORITATIVE, status=So
         source_class=source_class,
         status=status,
         publication_date=publication_date,
+        jurisdiction=jurisdiction,
         last_fetched_at=NOW,
         last_reviewed_at=NOW,
     )
@@ -182,5 +183,44 @@ def test_routine_claim_may_use_active_class_b_evidence():
     result = verify_generated_answer(
         "The agency office is located in Port Moresby [1].",
         build_citation_passage_map([item]),
+    )
+    assert result.accepted
+
+def test_known_mismatched_jurisdiction_is_rejected():
+    item = evidence(
+        "The NID application fee is K50.",
+        url="https://agency.gov.fj/fees",
+        institution="Fiji Agency",
+        jurisdiction="Fiji",
+    )
+    result = verify_generated_answer(
+        "The NID application fee is K50 [1].",
+        build_citation_passage_map([item]),
+        expected_jurisdiction="Papua New Guinea",
+    )
+    assert not result.accepted
+    assert "cited_source_jurisdiction_mismatch" in result.issues
+
+
+def test_unknown_source_jurisdiction_is_reported_not_guessed():
+    item = evidence("The NID application fee is K50.", jurisdiction=None)
+    result = verify_generated_answer(
+        "The NID application fee is K50 [1].",
+        build_citation_passage_map([item]),
+        expected_jurisdiction="Papua New Guinea",
+    )
+    assert result.accepted
+    assert "cited_source_jurisdiction_metadata_unknown" in result.warnings
+
+
+def test_national_source_can_support_provincial_png_question():
+    item = evidence(
+        "The NID application fee is K50.",
+        jurisdiction="Papua New Guinea",
+    )
+    result = verify_generated_answer(
+        "The NID application fee is K50 [1].",
+        build_citation_passage_map([item]),
+        expected_jurisdiction="Gulf Province, Papua New Guinea",
     )
     assert result.accepted

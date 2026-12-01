@@ -31,7 +31,7 @@ def test_ambiguous_follow_up_requests_clarification_without_fetching(monkeypatch
     result = asyncio.run(rag.retrieve_answer("What about that?"))
     assert result["citations"] == []
     assert "clarify" in result["answer"].lower()
-    assert any("needs clarification" in warning for warning in result["warnings"])
+    assert any("lacks its previous topic" in warning for warning in result["warnings"])
 
 
 def test_sufficient_active_class_a_evidence_allows_one_verified_model_answer(monkeypatch):
@@ -222,3 +222,13 @@ def test_stale_evidence_fails_verification_and_falls_back(monkeypatch):
     assert result["answer_mode"] == "extractive"
     assert len(calls) == 2
     assert any("cited_source_is_stale_or_future_dated" in warning for warning in result["warnings"])
+
+def test_non_png_jurisdiction_is_out_of_scope_without_source_fetch(monkeypatch):
+    async def forbidden_fetch():
+        raise AssertionError("Out-of-scope jurisdiction must not start retrieval.")
+
+    monkeypatch.setattr(rag, "get_source_pages", forbidden_fetch)
+    result = asyncio.run(rag.retrieve_answer("What are the passport fees in Fiji?"))
+    assert result["citations"] == []
+    assert "scoped to papua new guinea" in result["answer"].lower()
+    assert any("outside the configured png project scope" in warning.lower() for warning in result["warnings"])
