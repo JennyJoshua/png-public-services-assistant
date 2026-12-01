@@ -347,8 +347,11 @@ def _partial_evidence_response(plan, sufficiency, evidence_by_subquestion) -> di
     for subquestion in sufficiency.covered_subquestions:
         lines.append(f"\n{subquestion}")
         added = 0
+        subquestion_terms = _query_tokens(subquestion)
         for passage in evidence_by_subquestion.get(subquestion, ()):
             if passage.evidence_id not in eligible_ids:
+                continue
+            if not subquestion_terms.intersection(_query_tokens(passage.text)):
                 continue
             lines.append(f"- {passage.text} [{citation_by_url[passage.source.url]}]")
             added += 1

@@ -192,3 +192,8 @@ def test_mixed_impact_compound_query_uses_class_a_only_for_high_impact_part():
         plan.subquestions[1]: [high_impact],
     })
     assert result.status == "sufficient"
+
+def test_short_known_acronym_is_not_rejected_as_empty_context():
+    plan = build_question_plan("NID")
+    assert plan.ambiguity_flags == ()
+    assert plan.subquestions == ("NID",)

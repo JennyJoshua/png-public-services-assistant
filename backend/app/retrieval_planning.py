@@ -186,7 +186,7 @@ def build_question_plan(
         flags.append("follow_up_context_missing")
     if _UNRESOLVED_REFERENCE.search(original) and not previous_user and follow_up:
         flags.append("unresolved_reference")
-    if len(_content_terms(retrieval_query)) < 2:
+    if len(_content_terms(retrieval_query)) == 0:
         flags.append("insufficient_question_context")
     if too_many:
         flags.append("too_many_subquestions")

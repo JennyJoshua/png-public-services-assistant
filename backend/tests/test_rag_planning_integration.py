@@ -52,7 +52,7 @@ def test_sufficient_active_class_a_evidence_allows_one_model_answer(monkeypatch)
     result = asyncio.run(rag.retrieve_answer("How do I apply for a PNG NID?"))
     assert result["answer_mode"] == "model"
     assert result["citations"]
-    assert result["citations"][0]["source_class"] == "approved_authoritative"
+    assert result["citations"][0]["source_class"] == "A"
     assert calls["model"] == 1
 
 
@@ -93,7 +93,7 @@ def test_compound_question_returns_supported_part_and_names_missing_part(monkeyp
     assert result["answer_mode"] == "extractive"
     assert "Required documents" in result["answer"]
     assert "I could not verify" in result["answer"]
-    assert "where do I apply" in result["answer"].lower()
+    assert "where do i apply" in result["answer"].lower()
     assert result["citations"]
 
 
