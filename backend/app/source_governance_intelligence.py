@@ -18,7 +18,7 @@ QUERIES = (
 
 def _dt(value: Any) -> datetime | None:
     if isinstance(value, datetime):
-        return value.astimezone(timezone.utc) if value.tzinfo and value.utcoffset() else None
+        return value.astimezone(timezone.utc) if value.tzinfo is not None and value.utcoffset() is not None else None
     if isinstance(value, str):
         try:
             parsed=datetime.fromisoformat(value.replace("Z","+00:00"))
