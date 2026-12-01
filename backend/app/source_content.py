@@ -436,11 +436,36 @@ async def refresh_loop() -> None:
 
 
 def get_sources_status() -> dict:
+    """Return legacy fetch status without failing when the database store is active."""
+    sources = []
+    for source in SOURCES:
+        item = _STATUS.get(source.url)
+        if item is None:
+            item = {
+                "url": source.url,
+                "agency": source.institution,
+                "topic": source.title,
+                "last_attempt_at": None,
+                "last_success_at": None,
+                "http_status": None,
+                "final_url": None,
+                "fetch_succeeded": False,
+                "usable_text": False,
+                "text_chars": 0,
+                "cached": False,
+                "error": None,
+                "content_hash": None,
+                "status_available": False,
+            }
+        else:
+            item = {**item, "status_available": True}
+        sources.append(dict(item))
     return {
         "last_refresh_at": _LAST_REFRESH.isoformat() if _LAST_REFRESH else None,
         "refresh_interval_hours": 24,
         "cache_storage": "memory_only",
-        "sources": [dict(_STATUS[source.url]) for source in SOURCES],
+        "status_scope": "legacy_in_memory_fetch_status",
+        "sources": sources,
     }
 
 

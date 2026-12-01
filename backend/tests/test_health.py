@@ -164,3 +164,21 @@ def test_request_middleware_adds_request_id_and_records_aggregate_metrics():
     assert snapshot["path_counts"]["/api/v1/health"] >= 1
     assert snapshot["content_logged"] is False
     assert snapshot["client_ips_logged"] is False
+
+
+def test_metrics_endpoint_is_disabled_without_admin_token(monkeypatch):
+    from app import main
+
+    monkeypatch.delenv("SOURCES_STATUS_TOKEN", raising=False)
+    response = client.get("/api/v1/metrics")
+    assert response.status_code == 503
+
+
+def test_source_status_is_safe_when_database_mode_has_no_legacy_cache_rows(monkeypatch):
+    from app import source_content
+
+    monkeypatch.setattr(source_content, "_STATUS", {})
+    result = source_content.get_sources_status()
+    assert result["status_scope"] == "legacy_in_memory_fetch_status"
+    assert result["sources"]
+    assert all(item["status_available"] is False for item in result["sources"])

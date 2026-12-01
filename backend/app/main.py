@@ -127,12 +127,13 @@ async def chat_rate_limit(request: Request, call_next):
         status_code = response.status_code
         response.headers["X-Request-ID"] = request_id
         return response
-    except Exception:
+    except Exception as exc:
         status_code = 500
-        logger.exception(
-            "Request failed; request_id=%s path=%s",
+        logger.error(
+            "Request failed; request_id=%s path=%s error_type=%s",
             request_id,
             request.url.path,
+            type(exc).__name__,
         )
         raise
     finally:
@@ -217,10 +218,22 @@ async def health() -> dict[str, str]:
 async def readiness() -> dict:
     if not getattr(app.state, "source_store_ready", False):
         raise HTTPException(status_code=503, detail="The approved source store is not ready.")
+    source_mode = getattr(app.state, "source_store_mode", "unknown")
+    active_count = getattr(app.state, "active_source_count", 0)
+    if source_mode == "memory":
+        cached = [
+            item for item in get_sources_status().get("sources", [])
+            if item.get("cached") and item.get("usable_text")
+        ]
+        active_count = len(cached)
+        app.state.active_source_count = active_count
+        app.state.source_store_ready = active_count > 0
+        if not app.state.source_store_ready:
+            raise HTTPException(status_code=503, detail="The in-memory source cache is not ready.")
     return {
         "status": "ready",
-        "source_store_mode": getattr(app.state, "source_store_mode", "unknown"),
-        "active_source_count": getattr(app.state, "active_source_count", 0),
+        "source_store_mode": source_mode,
+        "active_source_count": active_count,
     }
 
 
@@ -250,10 +263,12 @@ async def metrics(request: Request) -> dict:
         "model": get_model_metrics(),
         "sources": {
             "configured_count": len(source_rows),
+            "status_available_count": sum(bool(item.get("status_available")) for item in source_rows),
             "usable_count": sum(bool(item.get("usable_text")) for item in source_rows),
             "cached_count": sum(bool(item.get("cached")) for item in source_rows),
-            "failed_count": sum(bool(item.get("error")) for item in source_rows),
+            "failed_count": sum(bool(item.get("error")) for item in source_rows if item.get("status_available")),
             "review_required_count": sum(bool(item.get("review_required")) for item in source_rows),
+            "status_scope": source_status.get("status_scope", "unknown"),
             "active_source_count_at_startup": getattr(app.state, "active_source_count", 0),
         },
         "service": {
