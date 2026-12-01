@@ -1,0 +1,293 @@
+"""Bounded, provider-neutral question planning and evidence sufficiency rules."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import timezone
+from typing import Mapping, Sequence
+
+from app.retrieval_contracts import EvidencePassage, SourceClass, SourceStatus
+
+MAX_QUESTION_CHARS = 1200
+MAX_SUBQUESTIONS = 3
+MAX_ADDITIONAL_PASSES = 1
+
+_STOP_WORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "by", "can", "could",
+    "do", "does", "for", "from", "how", "i", "in", "is", "it", "me",
+    "my", "of", "on", "or", "please", "the", "to", "what", "when",
+    "where", "which", "who", "with", "would", "you", "your",
+}
+_HIGH_IMPACT = re.compile(
+    r"\b(fee|fees|cost|price|amount|eligibility|eligible|deadline|due date|"
+    r"effective date|commencement|law|legal|act|regulation|penalty|fine|"
+    r"threshold|required document|requirements|must submit|application form|"
+    r"form number|payment|lodgement|expires|expiry)\b",
+    re.IGNORECASE,
+)
+_FOLLOW_UP_START = re.compile(
+    r"^(?:and\s+)?(?:what about|how about|what if|then|also|does that|"
+    r"can i do that|where do i do that|how do i do that)\b",
+    re.IGNORECASE,
+)
+_UNRESOLVED_REFERENCE = re.compile(
+    r"\b(it|that|this|they|them|those|these|there)\b", re.IGNORECASE
+)
+_QUESTION_LEADS = (
+    "how ", "what ", "where ", "when ", "who ", "which ",
+    "can ", "could ", "do ", "does ", "is ", "are ", "should ", "must ",
+)
+_GENERIC_EXPANSIONS = {
+    "apply": ("application",),
+    "application": ("apply",),
+    "register": ("registration",),
+    "registration": ("register",),
+    "renew": ("renewal",),
+    "renewal": ("renew",),
+    "fee": ("fees", "cost"),
+    "fees": ("fee", "cost"),
+    "cost": ("fee", "charges"),
+    "documents": ("requirements", "forms"),
+    "document": ("requirements", "form"),
+    "requirements": ("documents", "forms"),
+    "deadline": ("due date", "time limit"),
+    "where": ("office", "contact"),
+}
+
+
+def _normalise(value: str) -> str:
+    return re.sub(r"\s+", " ", value).strip()
+
+
+def _content_terms(value: str) -> set[str]:
+    return {
+        token for token in re.findall(r"[a-z0-9]{2,}", value.lower())
+        if token not in _STOP_WORDS
+    }
+
+
+def _split_compound_question(value: str) -> tuple[list[str], bool]:
+    """Split explicit independent clauses; do not split ordinary noun lists."""
+    clauses = [_normalise(part) for part in re.split(r"[;?]+", value) if _normalise(part)]
+    expanded: list[str] = []
+    for clause in clauses:
+        parts = re.split(
+            r"\s+(?:and also|as well as)\s+|\s+and\s+(?=(?:how|what|where|when|who|which|can|could|do|does|is|are|should|must)\s)",
+            clause,
+            flags=re.IGNORECASE,
+        )
+        if len(parts) == 1 and " and " in clause.lower():
+            candidate_parts = re.split(r"\s+and\s+", clause, maxsplit=1, flags=re.IGNORECASE)
+            if len(candidate_parts) == 2 and all(len(_content_terms(part)) >= 3 for part in candidate_parts):
+                parts = candidate_parts
+        expanded.extend(_normalise(part) for part in parts if _normalise(part))
+    too_many = len(expanded) > MAX_SUBQUESTIONS
+    return expanded[:MAX_SUBQUESTIONS], too_many
+
+
+def _expand_query(value: str) -> str:
+    terms = _content_terms(value)
+    additions: list[str] = []
+    for term in sorted(terms):
+        additions.extend(_GENERIC_EXPANSIONS.get(term, ()))
+    if not additions:
+        return value
+    return _normalise(f"{value} {' '.join(dict.fromkeys(additions))}")
+
+
+def _jurisdiction(value: str) -> str | None:
+    lowered = value.lower()
+    for phrase, label in (
+        ("papua new guinea", "Papua New Guinea"),
+        ("png", "Papua New Guinea"),
+        ("gulf province", "Gulf Province, Papua New Guinea"),
+        ("fiji", "Fiji"),
+        ("solomon islands", "Solomon Islands"),
+        ("vanuatu", "Vanuatu"),
+    ):
+        if re.search(rf"\b{re.escape(phrase)}\b", lowered):
+            return label
+    return None
+
+
+@dataclass(frozen=True)
+class QuestionPlan:
+    original_question: str
+    retrieval_query: str
+    jurisdiction: str | None
+    subquestions: tuple[str, ...]
+    additional_queries: tuple[str, ...]
+    high_impact: bool
+    ambiguity_flags: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.original_question.strip() or len(self.original_question) > MAX_QUESTION_CHARS:
+            raise ValueError("original_question must be non-empty and within the request limit.")
+        if not self.retrieval_query.strip() or len(self.retrieval_query) > MAX_QUESTION_CHARS * 2:
+            raise ValueError("retrieval_query must be non-empty and bounded.")
+        if not 1 <= len(self.subquestions) <= MAX_SUBQUESTIONS:
+            raise ValueError("QuestionPlan must contain one to three subquestions.")
+        if any(not item.strip() or len(item) > MAX_QUESTION_CHARS for item in self.subquestions):
+            raise ValueError("Every subquestion must be non-empty and bounded.")
+        if len(self.additional_queries) > MAX_SUBQUESTIONS:
+            raise ValueError("QuestionPlan exceeds the bounded additional-query limit.")
+        if any(not item.strip() or len(item) > MAX_QUESTION_CHARS * 2 for item in self.additional_queries):
+            raise ValueError("Additional queries must be non-empty and bounded.")
+        if len(set(self.subquestions)) != len(self.subquestions):
+            raise ValueError("QuestionPlan subquestions must be unique.")
+
+
+@dataclass(frozen=True)
+class EvidenceSufficiency:
+    status: str
+    covered_subquestions: tuple[str, ...]
+    missing_subquestions: tuple[str, ...]
+    eligible_evidence: tuple[EvidencePassage, ...]
+    reason_codes: tuple[str, ...]
+
+
+def build_question_plan(
+    question: str,
+    history: Sequence[dict] | None = None,
+) -> QuestionPlan:
+    """Build a deterministic plan; no LLM, provider call or unbounded loop is used."""
+    if not isinstance(question, str):
+        raise ValueError("Question must be text.")
+    original = _normalise(question)
+    if not original:
+        raise ValueError("Question must not be empty.")
+    if len(original) > MAX_QUESTION_CHARS:
+        raise ValueError("Question exceeds the configured request limit.")
+
+    previous_user = next(
+        (
+            _normalise(str(item.get("content", "")))[:MAX_QUESTION_CHARS]
+            for item in reversed(list(history or []))
+            if isinstance(item, dict)
+            and item.get("role") == "user"
+            and _normalise(str(item.get("content", "")))
+        ),
+        "",
+    )
+    follow_up = bool(_FOLLOW_UP_START.search(original))
+    retrieval_query = _normalise(f"{previous_user} {original}") if follow_up and previous_user else original
+    clauses, too_many = _split_compound_question(retrieval_query)
+    if not clauses:
+        clauses = [retrieval_query]
+
+    flags: list[str] = []
+    if follow_up and not previous_user:
+        flags.append("follow_up_context_missing")
+    if _UNRESOLVED_REFERENCE.search(original) and not previous_user and follow_up:
+        flags.append("unresolved_reference")
+    if len(_content_terms(retrieval_query)) < 2:
+        flags.append("insufficient_question_context")
+    if too_many:
+        flags.append("too_many_subquestions")
+
+    additional = tuple(
+        expanded for clause in clauses
+        if (expanded := _expand_query(clause)) != clause
+    )
+    return QuestionPlan(
+        original_question=original,
+        retrieval_query=retrieval_query,
+        jurisdiction=_jurisdiction(retrieval_query),
+        subquestions=tuple(clauses),
+        additional_queries=additional[:MAX_SUBQUESTIONS],
+        high_impact=bool(_HIGH_IMPACT.search(retrieval_query)),
+        ambiguity_flags=tuple(dict.fromkeys(flags)),
+    )
+
+
+def merge_evidence_by_subquestion(
+    *groups: Mapping[str, Sequence[EvidencePassage]],
+) -> dict[str, tuple[EvidencePassage, ...]]:
+    """Merge retrieval passes and deduplicate by stable evidence ID."""
+    merged: dict[str, dict[str, EvidencePassage]] = {}
+    for group in groups:
+        for question, passages in group.items():
+            bucket = merged.setdefault(question, {})
+            for passage in passages:
+                if not isinstance(passage, EvidencePassage):
+                    raise TypeError("Only validated EvidencePassage records may be merged.")
+                bucket.setdefault(passage.evidence_id, passage)
+    return {question: tuple(items.values()) for question, items in merged.items()}
+
+
+def assess_evidence_sufficiency(
+    plan: QuestionPlan,
+    evidence_by_subquestion: Mapping[str, Sequence[EvidencePassage]],
+) -> EvidenceSufficiency:
+    """Require direct passages from active, suitably classified sources.
+
+    The source activation gate is responsible for date/currentness and conflict
+    verification. This gate independently requires a real retrieval timestamp,
+    an active source and an evidence class suitable for the claim's impact.
+    Class C remains supplementary and cannot satisfy an official service claim.
+    """
+    covered: list[str] = []
+    missing: list[str] = []
+    eligible: dict[str, EvidencePassage] = {}
+    reasons: list[str] = []
+
+    if plan.ambiguity_flags:
+        return EvidenceSufficiency(
+            "insufficient", (), plan.subquestions, (),
+            tuple(f"question_{flag}" for flag in plan.ambiguity_flags),
+        )
+
+    for subquestion in plan.subquestions:
+        terms = _content_terms(subquestion)
+        candidates = evidence_by_subquestion.get(subquestion, ())
+        direct = [
+            item for item in candidates
+            if terms.intersection(_content_terms(item.text))
+        ]
+        usable: list[EvidencePassage] = []
+        for item in direct:
+            source = item.source
+            if source.status is not SourceStatus.ACTIVE:
+                reasons.append("source_not_active")
+                continue
+            if item.retrieved_at.tzinfo is None or item.retrieved_at.utcoffset() is None:
+                reasons.append("retrieval_timestamp_missing")
+                continue
+            if source.last_fetched_at is None or source.last_fetched_at.tzinfo is None:
+                reasons.append("source_freshness_timestamp_missing")
+                continue
+            if plan.high_impact:
+                allowed = source.source_class is SourceClass.APPROVED_AUTHORITATIVE
+            else:
+                allowed = source.source_class in {
+                    SourceClass.APPROVED_AUTHORITATIVE,
+                    SourceClass.RECOGNISED_INSTITUTIONAL,
+                }
+            if not allowed:
+                reasons.append("source_authority_insufficient")
+                continue
+            usable.append(item)
+            eligible.setdefault(item.evidence_id, item)
+
+        if usable:
+            covered.append(subquestion)
+        else:
+            missing.append(subquestion)
+            if not direct:
+                reasons.append("no_direct_passage")
+            elif not any(item.source.source_class is SourceClass.APPROVED_AUTHORITATIVE for item in direct):
+                reasons.append("supplementary_or_unclassified_evidence_only")
+
+    if not missing:
+        status = "sufficient"
+    elif covered:
+        status = "partial"
+    else:
+        status = "insufficient"
+    return EvidenceSufficiency(
+        status=status,
+        covered_subquestions=tuple(covered),
+        missing_subquestions=tuple(missing),
+        eligible_evidence=tuple(eligible.values()),
+        reason_codes=tuple(dict.fromkeys(reasons)),
+    )
