@@ -171,7 +171,12 @@ def build_question_plan(
     )
     follow_up = bool(_FOLLOW_UP_START.search(original))
     retrieval_query = _normalise(f"{previous_user} {original}") if follow_up and previous_user else original
-    clauses, too_many = _split_compound_question(retrieval_query)
+    if follow_up and previous_user:
+        # Keep prior context attached to the current follow-up as one retrieval
+        # target; do not mistake the previous turn for another requested answer.
+        clauses, too_many = [retrieval_query], False
+    else:
+        clauses, too_many = _split_compound_question(retrieval_query)
     if not clauses:
         clauses = [retrieval_query]
 
@@ -253,7 +258,11 @@ def assess_evidence_sufficiency(
             if item.retrieved_at.tzinfo is None or item.retrieved_at.utcoffset() is None:
                 reasons.append("retrieval_timestamp_missing")
                 continue
-            if source.last_fetched_at is None or source.last_fetched_at.tzinfo is None:
+            if (
+                source.last_fetched_at is None
+                or source.last_fetched_at.tzinfo is None
+                or source.last_fetched_at.utcoffset() is None
+            ):
                 reasons.append("source_freshness_timestamp_missing")
                 continue
             if plan.high_impact:

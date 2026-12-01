@@ -61,6 +61,7 @@ def test_question_plan_resolves_follow_up_using_only_prior_user_question():
         ],
     )
     assert "passport" in plan.retrieval_query.lower()
+    assert plan.subquestions == (plan.retrieval_query,)
     assert plan.high_impact is True
     assert "follow_up_context_missing" not in plan.ambiguity_flags
 
