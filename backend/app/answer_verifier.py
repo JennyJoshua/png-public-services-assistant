@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 from app.retrieval_contracts import EvidencePassage, SourceClass, SourceStatus
 from app.retrieval_terms import query_tokens
+from app.jurisdiction import jurisdiction_matches
 from app.source_verification import (
     contains_high_impact_claims,
     verify_cross_document_consistency,
@@ -165,6 +166,7 @@ def verify_generated_answer(
     citation_passages: Mapping[int, Sequence[EvidencePassage]],
     *,
     all_evidence: Sequence[EvidencePassage] | None = None,
+    expected_jurisdiction: str | None = None,
 ) -> AnswerVerification:
     """Verify citations, source class, direct support, facts, conditions and dates."""
     issues: list[str] = []
@@ -212,6 +214,16 @@ def verify_generated_answer(
         if any(item.source.status is not SourceStatus.ACTIVE for item in cited):
             issues.append("cited_source_not_active")
             continue
+        if expected_jurisdiction:
+            jurisdiction_results = [
+                jurisdiction_matches(expected_jurisdiction, item.source.jurisdiction)
+                for item in cited
+            ]
+            if False in jurisdiction_results:
+                issues.append("cited_source_jurisdiction_mismatch")
+                continue
+            if None in jurisdiction_results:
+                warnings.append("cited_source_jurisdiction_metadata_unknown")
         if any(
             item.retrieved_at.tzinfo is None
             or item.retrieved_at.utcoffset() is None

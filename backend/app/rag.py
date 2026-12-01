@@ -302,7 +302,9 @@ def _format_evidence_records(records):
 
 
 def _clarification_response(plan) -> dict:
-    if "too_many_subquestions" in plan.ambiguity_flags:
+    if "unsupported_jurisdiction" in plan.ambiguity_flags:
+        message = "This assistant is currently scoped to Papua New Guinea public services. I cannot verify requirements for the jurisdiction you named from its configured source registry."
+    elif "too_many_subquestions" in plan.ambiguity_flags:
         message = "Your request contains several separate questions. Please split it into no more than three questions so I can check each one accurately."
     elif "follow_up_context_missing" in plan.ambiguity_flags:
         message = "Could you clarify which service or requirement you are asking about?"
@@ -337,6 +339,7 @@ def _insufficient_evidence_response(sufficiency) -> dict:
         "warnings": [
             "Evidence sufficiency was not met; model generation was skipped.",
             *[f"Evidence check: {reason}" for reason in sufficiency.reason_codes],
+            *[f"Evidence metadata: {warning}" for warning in sufficiency.warning_codes],
         ],
     }
 
@@ -483,7 +486,9 @@ async def retrieve_answer(question: str, history: list[dict] | None = None) -> d
     sources_text = assemble_sources_block(available_pages, selected_urls)
     system_prompt = build_system_prompt(sources_text)
 
-    warnings: list[str] = []
+    warnings: list[str] = [
+        f"Evidence metadata: {warning}" for warning in sufficiency.warning_codes
+    ]
     try:
         answer = await generate_answer(
             plan.original_question, evidence, history or [], system_prompt=system_prompt
@@ -496,7 +501,10 @@ async def retrieve_answer(question: str, history: list[dict] | None = None) -> d
 
     if answer is not None:
         verification = verify_generated_answer(
-            answer, citation_passages, all_evidence=final_records
+            answer,
+            citation_passages,
+            all_evidence=final_records,
+            expected_jurisdiction=plan.jurisdiction if plan.jurisdiction_explicit else None,
         )
         warnings.extend(verification.warnings)
         if verification.accepted:
@@ -533,7 +541,10 @@ async def retrieve_answer(question: str, history: list[dict] | None = None) -> d
 
         if corrected is not None:
             corrected_verification = verify_generated_answer(
-                corrected, citation_passages, all_evidence=final_records
+                corrected,
+                citation_passages,
+                all_evidence=final_records,
+                expected_jurisdiction=plan.jurisdiction if plan.jurisdiction_explicit else None,
             )
             warnings.extend(corrected_verification.warnings)
             if corrected_verification.accepted:
