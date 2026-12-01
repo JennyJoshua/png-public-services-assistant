@@ -165,3 +165,25 @@ required.
 ## Automated source-governance intelligence
 
 The daily workflow runs a separate read-only trend monitor across refresh runs, per-source outcomes, exceptions, and assessment decisions. It reports recurring failures, repeated holds/exclusions, repeated conflict decisions, recovered exceptions, sources with multiple open exceptions, and exceptions unresolved for at least seven days. It analyses the most recent 90 days, with bounded samples of up to 5,000 records per stream. The report contains source keys, controlled categories, counts, and ages only; it excludes page text, raw URLs, raw exception details, and database diagnostics. Recurrence and ageing thresholds are diagnostic signals only. The monitor does not alter approvals, source status, retry schedules, exception state, active-version pointers, or live retrieval. No schema migration or new secret is required.
+
+
+## Automated source-governance risk prioritisation
+
+The existing daily read-only governance monitor now ranks sources for
+investigation using a transparent deterministic score. Signals include open
+exception count and maximum severity, age of the oldest open exception,
+maximum retry attempts, recurring fetch/processing failures, repeated holds or
+exclusions, repeated conflict-related decisions, registry source class, and
+whether the registry source is active.
+
+The score bands are: high (70+), elevated (40–69), watch (15–39), and low
+(0–14). Weights are explicit in `prioritise_source_risks` and covered by
+threshold and ordering tests. Source class and active status are exposure
+proxies only; they do not establish public-service criticality, legal validity,
+or factual correctness. A high score is a diagnostic investigation priority,
+not an approval or deactivation instruction.
+
+The monitor reads existing private tables and emits at most 25 ranked sources
+in the Actions summary. It creates no new records, schema, secrets, approval
+tasks, or state changes. Existing source gates, retry behaviour, active-version
+pointers, and live retrieval are unchanged.
