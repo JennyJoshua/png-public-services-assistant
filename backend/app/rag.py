@@ -304,18 +304,22 @@ def _format_evidence_records(records):
 def _clarification_response(plan) -> dict:
     if "unsupported_jurisdiction" in plan.ambiguity_flags:
         message = "This assistant is currently scoped to Papua New Guinea public services. I cannot verify requirements for the jurisdiction you named from its configured source registry."
+        warning = "Retrieval was not started because the requested jurisdiction is outside the configured PNG project scope."
     elif "too_many_subquestions" in plan.ambiguity_flags:
         message = "Your request contains several separate questions. Please split it into no more than three questions so I can check each one accurately."
+        warning = "Retrieval was not started because the request needs to be split into smaller questions."
     elif "follow_up_context_missing" in plan.ambiguity_flags:
         message = "Could you clarify which service or requirement you are asking about?"
+        warning = "Retrieval was not started because the follow-up lacks its previous topic."
     else:
         message = "Could you name the public service, agency or document you are asking about?"
+        warning = "Retrieval was not started because the question needs clarification."
     return {
         "answer": message,
         "answer_mode": "extractive",
         "citations": [],
         "evidence": [],
-        "warnings": ["Retrieval was not started because the question needs clarification."],
+        "warnings": [warning],
     }
 
 

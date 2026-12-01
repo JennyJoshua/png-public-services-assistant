@@ -231,3 +231,4 @@ def test_non_png_jurisdiction_is_out_of_scope_without_source_fetch(monkeypatch):
     result = asyncio.run(rag.retrieve_answer("What are the passport fees in Fiji?"))
     assert result["citations"] == []
     assert "scoped to papua new guinea" in result["answer"].lower()
+    assert any("outside the configured png project scope" in warning.lower() for warning in result["warnings"])
