@@ -38,3 +38,13 @@ def test_successful_steps_with_missing_outputs_are_not_reported_healthy():
     result = build_monitoring_health_report(**healthy_inputs(governance_metrics={"integrity_status": "healthy"}))
     assert result["status"] == "incomplete"
     assert any("high-priority count output is missing" in item for item in result["missing_components"])
+
+def test_empty_step_outputs_are_incomplete_not_zero_or_healthy():
+    result = build_monitoring_health_report(**healthy_inputs(
+        refresh_status="",
+        freshness_metrics={"monitored_count": 8, "flagged_source_count": ""},
+        governance_metrics={"integrity_status": "healthy", "high_priority_count": "", "elevated_priority_count": 0},
+    ))
+    assert result["status"] == "incomplete"
+    assert any("refresh status output is missing" in item for item in result["missing_components"])
+    assert any("freshness flagged-source count output is missing" in item for item in result["missing_components"])

@@ -40,7 +40,7 @@ def build_monitoring_health_report(*, credentials_configured: bool, step_outcome
             missing.extend(f"{name} step outcome: {step_outcomes.get(name, 'missing')}" for name in skipped)
         else:
             required = {"refresh status": refresh_status, "freshness flagged-source count": freshness.get("flagged_source_count"), "governance integrity status": governance.get("integrity_status"), "governance high-priority count": governance.get("high_priority_count"), "governance elevated-priority count": governance.get("elevated_priority_count")}
-            missing.extend(f"{name} output is missing" for name, value in required.items() if value is None)
+            missing.extend(f"{name} output is missing" for name, value in required.items() if value is None or value == "")
             status = "incomplete" if missing else "healthy"
     refresh_value = str(refresh_status or "unknown")
     failure_count, held_count, excluded_count = (_integer(counts.get(k)) for k in ("failure_count", "held_count", "excluded_count"))
