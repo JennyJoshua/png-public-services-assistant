@@ -7,6 +7,7 @@ from datetime import timezone
 from typing import Mapping, Sequence
 
 from app.retrieval_contracts import EvidencePassage, SourceClass, SourceStatus
+from app.retrieval_terms import query_tokens
 
 MAX_QUESTION_CHARS = 1200
 MAX_SUBQUESTIONS = 3
@@ -60,10 +61,7 @@ def _normalise(value: str) -> str:
 
 
 def _content_terms(value: str) -> set[str]:
-    return {
-        token for token in re.findall(r"[a-z0-9]{2,}", value.lower())
-        if token not in _STOP_WORDS
-    }
+    return query_tokens(value)
 
 
 def _split_compound_question(value: str) -> tuple[list[str], bool]:
@@ -118,6 +116,7 @@ class QuestionPlan:
     subquestions: tuple[str, ...]
     additional_queries: tuple[str, ...]
     high_impact: bool
+    high_impact_subquestions: tuple[str, ...] = ()
     ambiguity_flags: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
@@ -135,6 +134,8 @@ class QuestionPlan:
             raise ValueError("Additional queries must be non-empty and bounded.")
         if len(set(self.subquestions)) != len(self.subquestions):
             raise ValueError("QuestionPlan subquestions must be unique.")
+        if not set(self.high_impact_subquestions).issubset(set(self.subquestions)):
+            raise ValueError("High-impact subquestions must belong to the plan.")
 
 
 @dataclass(frozen=True)
@@ -190,9 +191,15 @@ def build_question_plan(
     if too_many:
         flags.append("too_many_subquestions")
 
-    additional = tuple(
-        expanded for clause in clauses
-        if (expanded := _expand_query(clause)) != clause
+    if len(clauses) > 1:
+        # One retry query per independent subquestion, including unchanged
+        # clauses; this preserves positional mapping during the single retry pass.
+        additional = tuple(_expand_query(clause) for clause in clauses)
+    else:
+        expanded = _expand_query(clauses[0])
+        additional = (expanded,) if expanded != clauses[0] else ()
+    high_impact_subquestions = tuple(
+        clause for clause in clauses if _HIGH_IMPACT.search(clause)
     )
     return QuestionPlan(
         original_question=original,
@@ -201,6 +208,7 @@ def build_question_plan(
         subquestions=tuple(clauses),
         additional_queries=additional[:MAX_SUBQUESTIONS],
         high_impact=bool(_HIGH_IMPACT.search(retrieval_query)),
+        high_impact_subquestions=high_impact_subquestions,
         ambiguity_flags=tuple(dict.fromkeys(flags)),
     )
 
@@ -265,7 +273,12 @@ def assess_evidence_sufficiency(
             ):
                 reasons.append("source_freshness_timestamp_missing")
                 continue
-            if plan.high_impact:
+            subquestion_is_high_impact = (
+                subquestion in plan.high_impact_subquestions
+                if plan.high_impact_subquestions
+                else plan.high_impact
+            )
+            if subquestion_is_high_impact:
                 allowed = source.source_class is SourceClass.APPROVED_AUTHORITATIVE
             else:
                 allowed = source.source_class in {
