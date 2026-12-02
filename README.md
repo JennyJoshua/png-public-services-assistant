@@ -72,7 +72,7 @@ The active v1.1 delivery work is tracked in GitHub Issues:
 
 PR #94 added a reproducible 28-scenario deterministic release-evaluation matrix and its manifest-integrity checks. Its merged CI run passed 346 backend tests (5 warnings) and frontend dependency installation, typecheck, lint and production build. These controlled regression tests do not establish live government-page correctness or prove semantic correctness for every real-world question.
 
-PR #95 records the read-only Render deployment drift, the Supabase source-registry baseline and the remaining operational blockers in the release-readiness report. PR #97 proposes a correction so memory-mode readiness checks count only eligible evidence. The readiness report is [RELEASE_READINESS_BASELINE_2026-12-02.md](docs/evaluation/RELEASE_READINESS_BASELINE_2026-12-02.md), with the detailed [source coverage baseline](docs/evaluation/SOURCE_COVERAGE_BASELINE_2026-12-02.md).
+PR #95 records the read-only Render deployment drift, the Supabase source-registry baseline and the remaining operational blockers in the release-readiness report. PR #97 adds a correction so memory-mode readiness checks count only eligible evidence; its CI passed 348 backend tests (5 warnings) and frontend checks, but the PR remains unmerged. The readiness report is [RELEASE_READINESS_BASELINE_2026-12-02.md](docs/evaluation/RELEASE_READINESS_BASELINE_2026-12-02.md), with the detailed [source coverage baseline](docs/evaluation/SOURCE_COVERAGE_BASELINE_2026-12-02.md).
 
 Passing CI or a successful artifact audit does not constitute release readiness or production deployment approval.
 
