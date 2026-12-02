@@ -13,7 +13,7 @@ Run #7 connected to Supabase successfully and completed with a partial refresh:
 - 9 fetches failed.
 - 9 immutable candidate versions were persisted with `version_state=held`.
 - 9 assessment decisions were persisted.
-- 18 refresh-result rows and 18 open source-exception rows were recorded.
+- 18 refresh-result rows and 18 open/retrying source exceptions were recorded (8 open, 10 retrying).
 - 0 sources were activated; 0 active-version pointers were created.
 - All 18 registry rows remain `pending_review` and `unverified_unsafe`.
 
