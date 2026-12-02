@@ -190,6 +190,7 @@ The Gazette archive search did not establish whether a later RPNGC fee determina
 
 References:
 - National Gazette No. G331, 4 June 2020, indexed copy: https://pngiportal.org/directory/national-gazette-g266-338-2020
+- Gazette PDF copy containing the RPNGC determination (page 14 of PDF): https://d3lq1zn75pp42n.cloudfront.net/NG2020_G266_G338a/NG2020_G266_G338a.pdf#page=14
 - RPNGC police-clearance service page: https://rpngc.gov.pg/advice-services/police-clearance/
 - RPNGC-hosted character-check form: https://rpngc.gov.pg/wp-content/uploads/2023/02/cl.-png-nat-form-updated.pdf
 
