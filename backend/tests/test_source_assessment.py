@@ -131,6 +131,20 @@ def test_legacy_ica_record_maps_to_official_icsa_successor_host():
     assert not decision.hard_gates["class_a_currentness_verified"]
 
 
+def test_legacy_ica_url_must_redirect_to_the_official_icsa_host():
+    decision = assess_source(candidate(
+        registered_url="https://ica.gov.pg/passport/applying-for-a-png-passport",
+        final_url="https://ica.gov.pg/passport/applying-for-a-png-passport",
+        registered_institution="ICA",
+        registered_topic="How to apply for a PNG passport",
+        currentness_verified=False,
+        scope_statement="PNG passport application and renewal instructions for citizens.",
+    ))
+    assert decision.action is AssessmentAction.EXCLUDE
+    assert decision.hard_gates["competent_authority_verified"]
+    assert not decision.hard_gates["final_url_verified"]
+
+
 def test_official_news_domain_is_limited_to_supplementary_context():
     decision = assess_source(candidate(
         registered_url="https://ict.gov.pg/a-digital-leap",
