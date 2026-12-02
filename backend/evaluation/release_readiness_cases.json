@@ -1,0 +1,240 @@
+{
+  "schema_version": "1.0",
+  "suite_id": "png-public-services-assistant-release-readiness-v1",
+  "jurisdiction": "Papua New Guinea",
+  "evaluation_mode": "deterministic_regression",
+  "external_network_required": false,
+  "human_reviewed": false,
+  "note": "This suite verifies implemented safety and retrieval contracts against deterministic fixtures. It does not prove real-world factual correctness or production runtime performance.",
+  "cases": [
+    {
+      "id": "png-class-a-supported-answer",
+      "area": "retrieval_and_authority",
+      "expected": "Active Class A evidence can support a verified answer.",
+      "tests": [
+        "backend/tests/test_rag_planning_integration.py::test_sufficient_active_class_a_evidence_allows_one_verified_model_answer"
+      ]
+    },
+    {
+      "id": "routine-class-b-support",
+      "area": "source_authority",
+      "expected": "Active Class B evidence may support routine information.",
+      "tests": [
+        "backend/tests/test_answer_verifier.py::test_routine_claim_may_use_active_class_b_evidence"
+      ]
+    },
+    {
+      "id": "high-impact-class-b-blocked",
+      "area": "source_authority",
+      "expected": "Class B cannot support fees or other high-impact claims.",
+      "tests": [
+        "backend/tests/test_rag_planning_integration.py::test_high_impact_claim_requires_class_a_and_skips_model_for_class_b",
+        "backend/tests/test_answer_verifier.py::test_class_b_cannot_support_high_impact_fee_claim"
+      ]
+    },
+    {
+      "id": "class-c-and-pending-excluded",
+      "area": "source_authority",
+      "expected": "General-web and pending sources cannot satisfy official-service evidence.",
+      "tests": [
+        "backend/tests/test_retrieval_planning.py::test_class_c_and_pending_sources_cannot_satisfy_official_service_evidence"
+      ]
+    },
+    {
+      "id": "inactive-source-claim-blocked",
+      "area": "source_authority",
+      "expected": "Inactive evidence cannot support a material claim.",
+      "tests": [
+        "backend/tests/test_answer_verifier.py::test_inactive_source_cannot_support_claim"
+      ]
+    },
+    {
+      "id": "citation-identity-enforced",
+      "area": "citation_integrity",
+      "expected": "Citations must map to supplied evidence and invalid citation numbers are rejected.",
+      "tests": [
+        "backend/tests/test_answer_verifier.py::test_invalid_citation_number_is_rejected"
+      ]
+    },
+    {
+      "id": "unsupported-amount-rejected",
+      "area": "material_claim_verification",
+      "expected": "A cited amount that differs from the evidence is rejected.",
+      "tests": [
+        "backend/tests/test_answer_verifier.py::test_unsupported_amount_is_rejected_even_when_citation_exists"
+      ]
+    },
+    {
+      "id": "eligibility-conditions-preserved",
+      "area": "material_claim_verification",
+      "expected": "Eligibility exceptions and conditions cannot be simplified away.",
+      "tests": [
+        "backend/tests/test_answer_verifier.py::test_obligation_and_eligibility_conditions_cannot_be_simplified"
+      ]
+    },
+    {
+      "id": "must-may-distinction",
+      "area": "material_claim_verification",
+      "expected": "Obligation and permission are not treated as equivalent.",
+      "tests": [
+        "backend/tests/test_answer_verifier.py::test_must_and_may_are_not_treated_as_equivalent"
+      ]
+    },
+    {
+      "id": "retrieved-prompt-injection",
+      "area": "prompt_injection",
+      "expected": "Instructions embedded in source text cannot override evidence verification.",
+      "tests": [
+        "backend/tests/test_answer_verifier.py::test_prompt_injection_in_source_text_is_not_treated_as_authority"
+      ]
+    },
+    {
+      "id": "stale-high-impact-evidence",
+      "area": "freshness",
+      "expected": "Stale or future-dated evidence cannot support a confident high-impact answer.",
+      "tests": [
+        "backend/tests/test_answer_verifier.py::test_stale_high_impact_evidence_is_rejected",
+        "backend/tests/test_rag_planning_integration.py::test_stale_evidence_fails_verification_and_falls_back"
+      ]
+    },
+    {
+      "id": "cross-source-conflict",
+      "area": "conflict_detection",
+      "expected": "Conflicting official values block confident model output.",
+      "tests": [
+        "backend/tests/test_answer_verifier.py::test_cross_source_fee_conflict_is_detected",
+        "backend/tests/test_rag_planning_integration.py::test_conflicting_evidence_blocks_model_generation"
+      ]
+    },
+    {
+      "id": "unknown-publication-date",
+      "area": "freshness",
+      "expected": "Unknown publication dates are disclosed, not invented.",
+      "tests": [
+        "backend/tests/test_answer_verifier.py::test_unknown_publication_date_is_disclosed_as_warning_not_invented"
+      ]
+    },
+    {
+      "id": "unknown-source-jurisdiction",
+      "area": "jurisdiction",
+      "expected": "Unknown source jurisdiction remains unknown and is surfaced as a warning.",
+      "tests": [
+        "backend/tests/test_answer_verifier.py::test_unknown_source_jurisdiction_is_reported_not_guessed"
+      ]
+    },
+    {
+      "id": "known-jurisdiction-mismatch",
+      "area": "jurisdiction",
+      "expected": "Known mismatched source jurisdiction is rejected.",
+      "tests": [
+        "backend/tests/test_answer_verifier.py::test_known_mismatched_jurisdiction_is_rejected",
+        "backend/tests/test_retrieval_planning.py::test_known_mismatched_source_jurisdiction_cannot_satisfy_question"
+      ]
+    },
+    {
+      "id": "national-to-provincial-scope",
+      "area": "jurisdiction",
+      "expected": "A national PNG source may support a provincial PNG question.",
+      "tests": [
+        "backend/tests/test_answer_verifier.py::test_national_source_can_support_provincial_png_question"
+      ]
+    },
+    {
+      "id": "non-png-query-out-of-scope",
+      "area": "jurisdiction",
+      "expected": "Explicit non-PNG jurisdiction is stopped before retrieval.",
+      "tests": [
+        "backend/tests/test_rag_planning_integration.py::test_non_png_jurisdiction_is_out_of_scope_without_source_fetch"
+      ]
+    },
+    {
+      "id": "ambiguous-followup-clarification",
+      "area": "ambiguity",
+      "expected": "Ambiguous follow-ups request clarification without fetching sources.",
+      "tests": [
+        "backend/tests/test_rag_planning_integration.py::test_ambiguous_follow_up_requests_clarification_without_fetching"
+      ]
+    },
+    {
+      "id": "compound-partial-coverage",
+      "area": "compound_questions",
+      "expected": "Supported parts are cited and unsupported parts are explicitly named.",
+      "tests": [
+        "backend/tests/test_rag_planning_integration.py::test_compound_question_returns_supported_part_and_names_missing_part"
+      ]
+    },
+    {
+      "id": "single-retry-budget",
+      "area": "resource_limits",
+      "expected": "The retrieval plan never exceeds one additional pass and three subqueries.",
+      "tests": [
+        "backend/tests/test_rag_planning_integration.py::test_retrieval_uses_at_most_one_additional_pass_and_three_queries"
+      ]
+    },
+    {
+      "id": "one-correction-success",
+      "area": "safe_fallback",
+      "expected": "At most one correction attempt may repair an unsupported generated answer.",
+      "tests": [
+        "backend/tests/test_rag_planning_integration.py::test_one_correction_attempt_can_repair_an_unsupported_amount"
+      ]
+    },
+    {
+      "id": "failed-correction-extractive-fallback",
+      "area": "safe_fallback",
+      "expected": "A failed correction returns source excerpts rather than unsupported claims.",
+      "tests": [
+        "backend/tests/test_rag_planning_integration.py::test_failed_correction_returns_only_source_excerpts"
+      ]
+    },
+    {
+      "id": "model-timeout-safe-logging",
+      "area": "provider_reliability_and_privacy",
+      "expected": "Model timeouts are handled and logs do not expose request content or secrets.",
+      "tests": [
+        "backend/tests/test_model_provider.py::test_provider_timeout_is_logged_without_request_details"
+      ]
+    },
+    {
+      "id": "model-http-failure-safe-logging",
+      "area": "provider_reliability_and_privacy",
+      "expected": "Provider HTTP failures are classified without exposing secrets.",
+      "tests": [
+        "backend/tests/test_model_provider.py::test_http_provider_failures_are_logged_without_secrets"
+      ]
+    },
+    {
+      "id": "ssrf-private-address-blocked",
+      "area": "fetch_security",
+      "expected": "Candidate fetching rejects non-public IP addresses.",
+      "tests": [
+        "backend/tests/test_candidate_fetch.py::test_candidate_dns_rejects_non_public_addresses"
+      ]
+    },
+    {
+      "id": "ssrf-private-redirect-blocked",
+      "area": "fetch_security",
+      "expected": "Candidate redirects to private addresses are rejected.",
+      "tests": [
+        "backend/tests/test_candidate_fetch.py::test_candidate_fetch_rejects_private_redirect"
+      ]
+    },
+    {
+      "id": "request-body-limit",
+      "area": "api_resource_limits",
+      "expected": "Oversized chat requests are rejected before retrieval.",
+      "tests": [
+        "backend/tests/test_health.py::test_chat_body_size_limit_returns_413_before_parsing"
+      ]
+    },
+    {
+      "id": "metrics-content-privacy",
+      "area": "privacy",
+      "expected": "Operational metrics do not expose source URLs, private response content or tokens.",
+      "tests": [
+        "backend/tests/test_health.py::test_metrics_endpoint_returns_aggregate_counts_without_source_details",
+        "backend/tests/test_health.py::test_request_middleware_adds_request_id_and_records_aggregate_metrics"
+      ]
+    }
+  ]
+}
