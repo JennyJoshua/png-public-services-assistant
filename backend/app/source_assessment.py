@@ -49,10 +49,15 @@ AUTHORITY_PROFILES: tuple[AuthorityProfile, ...] = (
     AuthorityProfile("DICT", frozenset({"ict.gov.pg", "www.ict.gov.pg"}),
                      ("digital government", "government portal", "digital service", "ict"),
                      SourceClass.GENERAL_WEB),
-    # ICA is retained as a legacy identity pending verification of its successor authority.
-    AuthorityProfile("ICA", frozenset({"ica.gov.pg", "www.ica.gov.pg"}),
-                     ("passport", "visa", "citizenship", "migration"),
-                     SourceClass.UNVERIFIED_UNSAFE, current_authority=False),
+    # Existing registry rows retain the legacy "ICA" institution label.
+    # The statutory authority is ICSA; its official website moved to icsa.gov.pg
+    # on 30 October 2026. Keep the legacy host only for initial URL recognition
+    # and permit the official ICSA host as the verified redirect/successor host.
+    # Currentness, scope, conflict and high-impact evidence gates still apply.
+    AuthorityProfile("ICA", frozenset({
+        "ica.gov.pg", "www.ica.gov.pg", "icsa.gov.pg", "www.icsa.gov.pg"
+    }), ("passport", "visa", "citizenship", "migration"),
+       SourceClass.APPROVED_AUTHORITATIVE, current_authority=True),
 )
 
 _PROFILE_BY_HOST = {
