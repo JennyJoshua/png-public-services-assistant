@@ -85,7 +85,7 @@ Moving a source to `active` requires an explicit review timestamp. A broken or s
 
 An `active` status records that a source has passed the project's review process. It does not, by itself, establish that every statement on the page is legally authoritative, current, complete or suitable for every question. Evidence classification and claim-level verification remain separate controls.
 
-The current 15 registry entries remain `pending_review` because the metadata needed to certify their individual authority, document type, jurisdiction, language, dates and review history has not yet been populated. This is intentional. The offline audit builder may inspect registered URLs for diagnostics, but its output must not be treated as an approved production knowledge index merely because pages were fetched successfully.
+The current configured inventory contains 18 exact URLs across nine institutions. The 2 December 2026 read-only Supabase baseline found all 18 records `pending_review` and `unverified_unsafe`, with no active-version pointers, accepted source versions or recorded refresh runs. The scheduled refresh was skipped because the GitHub Actions repository secret `SUPABASE_DATABASE_URL` is not configured. See [Source Coverage and Registry Baseline — 2 December 2026](../evaluation/SOURCE_COVERAGE_BASELINE_2026-12-02.md) for the per-institution inventory and blockers. The offline audit builder may inspect registered URLs for diagnostics, but its output must not be treated as an approved production knowledge index merely because pages were fetched successfully.
 
 
 ---
@@ -96,4 +96,4 @@ The controlling source-classification rules are now defined in [RAG Source Class
 
 The four source classes (A approved authoritative, B recognised institutional, C general web, D unverified/unsafe) are independent of lifecycle status (pending_review, active, broken, superseded). A successful fetch or a government domain does not automatically confer Class A or active status.
 
-**Current implementation limitation:** the live retrieval path does not yet enforce complete source-class/status-aware evidence filtering or display these fields in every citation. Until that is implemented and tested, registry excerpts must not be described as universally verified official guidance. Preserve the current allowlist and behaviour while a separate implementation batch adds the missing enforcement.
+**Current main-branch implementation:** `backend/app/retrieval_pipeline.py` enforces source-class and lifecycle eligibility before evidence can be used in an answer. Pending, broken, superseded and unclassified sources are excluded; a successful fetch does not promote a source. The 17 November 2026 Render deployment predates this later implementation and must not be assumed to run these controls until a separately approved deployment is completed. Registry membership alone must never be described as verified official guidance.
