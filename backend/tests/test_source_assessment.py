@@ -113,15 +113,22 @@ def test_activation_requires_a_completed_conflict_check():
     assert not decision.hard_gates["no_unresolved_conflict_or_supersession"]
 
 
-def test_legacy_ica_domain_is_not_treated_as_current_authority():
+def test_legacy_ica_record_maps_to_official_icsa_successor_host():
     decision = assess_source(candidate(
         registered_url="https://ica.gov.pg/passport/applying-for-a-png-passport",
-        final_url="https://ica.gov.pg/passport/applying-for-a-png-passport",
+        final_url="https://icsa.gov.pg/passports/apply-for-or-renew-a-passport",
         registered_institution="ICA",
         registered_topic="How to apply for a PNG passport",
+        currentness_verified=False,
+        scope_statement="PNG passport application and renewal instructions for citizens.",
     ))
+    # Authority and host identity now pass through the documented ICSA succession,
+    # but the source remains held until independent currentness and conflict checks pass.
     assert decision.action is AssessmentAction.HOLD
     assert decision.authority_profile == "ICA"
+    assert decision.hard_gates["competent_authority_verified"]
+    assert decision.hard_gates["final_url_verified"]
+    assert not decision.hard_gates["class_a_currentness_verified"]
 
 
 def test_official_news_domain_is_limited_to_supplementary_context():
