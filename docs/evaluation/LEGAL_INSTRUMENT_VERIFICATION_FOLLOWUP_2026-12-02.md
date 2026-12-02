@@ -73,9 +73,9 @@ References:
 
 ## 5. RPNGC — fee and processing claims still lack a verified controlling instrument
 
-The current RPNGC police-clearance page lists K65 for several character checks, K100 for a police crime report, and one- or two-week processing estimates. A current official controlling fee instrument or gazetted fee schedule was not located in this research pass. The page itself has no clear publication/update date.
+The current RPNGC police-clearance page lists K65 for several character checks, K100 for a police crime report, and one- or two-week processing estimates. The later direct-Gazette research in section 9 located the Department of Finance determination published in National Gazette No. G331 on 4 June 2020. It expressly revokes prior determinations and sets Character Checks at K65 and Crime Reports at K100. The page itself has no clear publication/update date, and a later replacement determination has not yet been ruled out.
 
-**Disposition:** Keep the source held. Treat the fee and processing claims as unverified operational page statements until RPNGC or the relevant government finance authority confirms the controlling fee and current schedule.
+**Disposition:** The fee amounts now have a primary Gazette basis; keep the source held pending a search for any later determination and resolution of the conflicting processing estimates.
 
 Reference:
 - RPNGC police clearance: https://rpngc.gov.pg/advice-services/police-clearance/
