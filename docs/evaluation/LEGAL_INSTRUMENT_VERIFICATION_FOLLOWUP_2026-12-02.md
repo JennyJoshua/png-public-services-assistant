@@ -91,3 +91,62 @@ No new source is eligible for activation from this research pass. The evidence i
 - high-impact IRC and ICSA service fees/forms still require exact instrument and currentness checks.
 
 No Supabase data was modified. No source URLs, classes, statuses, active pointers or assessment gates were changed. No migration, source activation or production deployment was performed.
+
+
+## 7. Additional operational-source verification — 2 December 2026
+
+### IRC downloadable forms — catalogues confirmed; form versions remain dated
+
+Search-indexed official myIRC catalogue content now confirms:
+- The Taxpayer Identification Forms catalogue lists TIN1 PDF/XLSX, TIN2 PDF/XLSX, a bank-account/TIN Q&A and a TIN1 guide.
+- The Small Business Tax Forms catalogue lists TIN4I PDF and XLSX, a TIN4I guide and other small-business tax forms.
+- The catalogue pages are JavaScript-rendered and return only the JavaScript-required shell to a plain page reader. The search index can expose the catalogue rows, but this pass did not resolve the exact direct download URL for each current file from the live page.
+- The indexed TIN4I PDF identifies itself as “IRC TIN4I - 2021”, effective 21 May 2021. The TIN4I Guide also appears to be a 2021-era document. TIN1 evidence previously identified a 2016 effective date.
+
+**Disposition:** The catalogue discovery resolves the missing catalogue location, not the form-currentness question. Do not assume that appearance in the current catalogue means the form itself has been revised recently. Keep both IRC forms/catalogue records held until direct download URLs, exact file hashes, revision/effective dates and current legal requirements are verified. The source fetcher needs a controlled way to resolve the JavaScript catalogue's linked assets; do not invent guessed static URLs.
+
+References:
+- IRC Taxpayer Identification Forms: https://irc.gov.pg/pages/downloadable-resources/taxpayer-identification-forms
+- IRC Small Business Tax Forms: https://irc.gov.pg/pages/downloadable-resources/small-business-tax-forms
+- Indexed TIN4I 2021 PDF: https://static.irc.gov.pg/2021/December/E6wskE-media-IRC-TIN4I-Registration.pdf
+- Indexed TIN4I Guide: https://static.irc.gov.pg/2021/December/6hYK5q-media-2021-05-21-IRC-TIN4I-Guide.pdf
+
+### RPNGC police clearance — official form supports K65, but not the fee's legal authority
+
+The official RPNGC website page lists K65 for several character checks and K100 for a police crime report, with one- or two-week processing estimates. An official RPNGC-hosted national police character-check form, in a file path dated February 2023, also states K65 per head and describes payment locations and fingerprint/lodgement processes. It gives a ten-working-day processing estimate for NCD/Central applications, which differs from the current webpage's one-week estimate. This is evidence that the K65 amount was used in an official form, but it is not a gazetted or otherwise identified controlling fee instrument.
+
+A U.S. Department of State reciprocity page still shows PGK10.00, clearly stale compared with the current RPNGC page and RPNGC-hosted form. It must not be used as current fee guidance. The DICT's 31 May 2024 UAT article confirms an online clearance project was tested, while the current RPNGC ePolice page says the online service is open for NCD and Central Province only and requires in-person fingerprint capture at Gordons.
+
+**Disposition:** The K65 operational amount has stronger official corroboration than before, but legal authority and the K100 crime-report fee remain unverified. Keep fee and processing claims held. Preserve the NCD/Central limitation for ePolice; do not imply national online availability.
+
+References:
+- RPNGC police clearance page: https://rpngc.gov.pg/advice-services/police-clearance/
+- RPNGC-hosted national police character-check form (file path dated February 2023): https://rpngc.gov.pg/wp-content/uploads/2023/02/cl.-png-nat-form-updated.pdf
+- RPNGC ePolice coverage/process: https://rpngc.gov.pg/advice-services/epolice-clearance/
+- DICT UAT announcement, 31 May 2024: https://www.ict.gov.pg/user-acceptance-test-for-police-clearance-completed-police-clearance-to-be-online-on-e-gov-portal/
+- U.S. Department of State reciprocity page (stale PGK10 reference; not current authority): https://travel.state.gov/content/travel/en/us-visas/Visa-Reciprocity-and-Civil-Documents-by-Country/PapuaNewGuinea.html
+
+### RTA driver licensing — authoritative rule and schedule are now directly retrievable by public research
+
+The RTA Rules page links the full 26-page Road Traffic Rules — Licensing of Drivers 2017 PDF. The rule itself says it comes into force on the date notified in the National Gazette. It contains several internal fee references to the Road Traffic (Fees and Charges) Regulation 2015, while the RTA's current driver-licensing page and fee schedule page identify the Road Traffic (Fees and Charges) Regulation 2017. The RTA fee page explicitly labels its schedule “from 1 June 2018” and publishes learner and provisional licence fees of K70, and full licence fees from K70 (one year) to K280 (five years).
+
+This is a more specific documentary discrepancy than the earlier summary suggested: the current RTA website's fee schedule is explicit, but the 2017 driver-licensing rule PDF retains references to a 2015 fee regulation. The National Gazette notice commencing the rule and the legal amendment/replacement trail for the fee regulation should be obtained before making a legal-currentness claim.
+
+Public web retrieval now opens the RTA home, rules page, driver-licensing page and PDF without a browser-level failure. That does not demonstrate that the production refresh runner's TLS chain has recovered; the original production fetch failure still needs a controlled rerun under normal certificate verification. Do not weaken TLS.
+
+**Disposition:** RTA evidence is materially improved and the exact official rule PDF is identified. Keep the registry row held until (a) production-runner TLS validation succeeds, (b) the Gazette commencement notice and fee-regulation replacement/amendment trail are checked, and (c) the rule's 2015 references are reconciled with the 2017 fee schedule.
+
+References:
+- RTA Rules index: https://www.rta.gov.pg/resources/rules/
+- Direct Licensing of Drivers 2017 PDF: https://rta.gov.pg/pdfs/resources/legislation/rules/RTR_LicensingOfDrivers2017.pdf
+- RTA driver-licensing guidance: https://www.rta.gov.pg/licences-approvals/driver-licensing/
+- RTA schedule of fees from 1 June 2018: https://www.rta.gov.pg/licences-approvals/schedule-of-fees-from-1-june-2018/
+
+## 8. Updated evidence decision
+
+No source becomes eligible for activation from this additional pass. The main changes are:
+- IRC catalogue existence and listed forms are now confirmed, but direct asset URLs and revision/currentness remain unresolved.
+- RPNGC K65 has corroboration in an official 2023-hosted form as well as the current service page; the controlling legal authority remains unidentified, K100 remains single-page evidence, and processing times conflict.
+- RTA's exact official rule PDF and current fee schedule are now retrievable; the internal 2015 versus website 2017 fee-regulation references and Gazette commencement evidence remain unresolved. Public web retrieval does not substitute for a successful production-runner TLS test.
+
+All 18 registry rows remain subject to their existing held/pending-review state. No Supabase write, URL/class/status change, active pointer update, migration, source activation or production deployment was performed.
