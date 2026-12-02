@@ -71,11 +71,13 @@ References:
 - Customs (2021 Budget)(Amendment) Act 2020 text (PacLII legal database): https://www.paclii.org/pg/legis/num_act/c2021ba2020257.pdf
 - National Trade Portal importer guidance: https://nto.gov.pg/for-importers/
 
-## 5. RPNGC — fee and processing claims still lack a verified controlling instrument
+## 5. RPNGC — primary Gazette fee instrument located; later replacement search remains qualified
 
-The current RPNGC police-clearance page lists K65 for several character checks, K100 for a police crime report, and one- or two-week processing estimates. The later direct-Gazette research in section 9 located the Department of Finance determination published in National Gazette No. G331 on 4 June 2020. It expressly revokes prior determinations and sets Character Checks at K65 and Crime Reports at K100. The page itself has no clear publication/update date, and a later replacement determination has not yet been ruled out.
+The current RPNGC police-clearance page lists K65 for several character checks, K100 for a police crime report, and one- or two-week processing estimates. National Gazette No. G331, published 4 June 2020, contains the Department of Finance determination made under section 71A of the Public Finances (Management) Act 1995 (as amended). It expressly revokes prior determinations and sets Character Checks at K65 and Crime Reports at K100, effective on publication.
 
-**Disposition:** The fee amounts now have a primary Gazette basis; keep the source held pending a search for any later determination and resolution of the conflicting processing estimates.
+A further targeted search of the available PNGi Gazette archive/index for later RPNGC statutory-fee determinations (2021–2026) did not surface a superseding RPNGC instrument. This is a bounded search result, not proof that no later Gazette notice exists. The current RPNGC page and the February 2023-hosted form support the operational use of K65. Processing estimates remain inconsistent: the current page gives one/two weeks while the 2023 form gives ten working days for NCD/Central applications.
+
+**Disposition:** K65 and K100 have a primary Gazette basis and are corroborated by current official RPNGC service information (K65) and the official form (K65). Keep the source held pending direct confirmation that no later determination amended/replaced the 2020 schedule and resolution or careful qualification of processing-time claims. Do not present the 2020 Gazette search as exhaustive.
 
 Reference:
 - RPNGC police clearance: https://rpngc.gov.pg/advice-services/police-clearance/
@@ -86,7 +88,7 @@ No new source is eligible for activation from this research pass. The evidence i
 - the PNGCIR Act commencement notice remains missing from the available archive search;
 - the ICSA Act commencement date remains discrepant (9 July versus 15 July 2010);
 - the Customs 2021 Budget amendment is identified, but completeness after the January 2021 consolidation and current G26 status remain unverified;
-- RPNGC fee authority remains unverified;
+- RPNGC K65/K100 fees have a primary 2020 Gazette determination; later replacement has not been conclusively ruled out, and processing estimates conflict;
 - RTA's official fee-schedule history is clearer, but TLS verification in the production fetch environment remains a blocker;
 - high-impact IRC and ICSA service fees/forms still require exact instrument and currentness checks.
 
@@ -146,7 +148,7 @@ References:
 
 No source becomes eligible for activation from this additional pass. The main changes are:
 - IRC catalogue existence and listed forms are now confirmed, but direct asset URLs and revision/currentness remain unresolved.
-- RPNGC K65 has corroboration in an official 2023-hosted form as well as the current service page; the controlling legal authority remains unidentified, K100 remains single-page evidence, and processing times conflict.
+- RPNGC K65/K100 are set by the 2020 National Gazette No. G331 determination and supported by current official operational information; a later replacement search has not been exhaustive, and processing times conflict.
 - RTA's exact official rule PDF and current fee schedule are now retrievable; the internal 2015 versus website 2017 fee-regulation references and Gazette commencement evidence remain unresolved. Public web retrieval does not substitute for a successful production-runner TLS test.
 
 All 18 registry rows remain subject to their existing held/pending-review state. No Supabase write, URL/class/status change, active pointer update, migration, source activation or production deployment was performed.
@@ -222,3 +224,46 @@ This pass resolves the exact IRC direct asset links and identifies a primary Gaz
 - All other previously identified source-verification blockers remain.
 
 No Supabase data was modified. No registry URL, class, status, active pointer or assessment gate was changed. No migration, source activation or production deployment was performed.
+
+
+## 11. Follow-up search for later RPNGC and commencement instruments — 2 December 2026
+
+### RPNGC fee determination — no later replacement surfaced in the searched archive
+
+A targeted search of the available PNGi National Gazette archive/index for 2021–2026 using the Constabulary/Police and statutory-fee determination terms did not surface a later RPNGC fee determination. The indexed 4 June 2020 Gazette remains the directly located primary instrument. It states that all prior determinations for the covered RPNGC fees are revoked and fixes Character Checks at K65 and Crime Reports at K100 from publication.
+
+This search result narrows the uncertainty but does not prove that no later determination exists: archive coverage, OCR/indexing and search-term completeness are limitations. The exact primary Gazette source is retained in section 9, including its PDF page reference.
+
+**Disposition:** Treat the 2020 determination as the verified published legal basis located for the two fee amounts, with a qualified “no later replacement located” note. Keep the source held until RPNGC/Finance confirmation or a more complete official Gazette run establishes the operative schedule. Processing-time claims must remain separately qualified.
+
+### PNGCIR commencement — no primary notice found in this pass
+
+A further targeted search did not locate the National Gazette notice required by the Civil and Identity Registration Act 2024 commencement clause. UNICEF and NBC both report the Act's public launch on 13/14 May 2025, but the launch reporting does not replace the commencement notice expressly required by the Act.
+
+**Disposition:** Keep the PNGCIR registration source held for legal-currentness claims. Seek the commencement notice directly from the Government Printing Office, National Gazette custodian or the Registrar-General/PNGCIR.
+
+### RTA commencement and revised fee schedule — official RTA publication remains the available evidence
+
+The current RTA Regulations page says the Road Traffic (Fees and Charges) Regulation 2017 and associated regulations came into effect on 1 June 2018, and explicitly says the regulation's schedule was replaced by the RTA-published schedule from that date. The RTA driver-licensing page independently states that the 2017 driver-licensing rules and fee regulation apply from 1 June 2018. The 2017 fee regulation itself says it comes into force the day after notification in the National Gazette. A targeted archive search in this pass did not locate the specific commencement notice or a separate gazetted instrument for the replacement schedule.
+
+**Disposition:** The RTA's official website gives a consistent administrative account of the 2018 transition and fee schedule, but the underlying Gazette notice trail remains unverified. Keep the registry row held pending primary Gazette confirmation and a normal TLS-validating fetch in the production runner.
+
+References:
+- National Gazette No. G331, 4 June 2020 (RPNGC fee determination): https://pngiportal.org/directory/national-gazette-g266-338-2020
+- PNG Civil and Identity Registration Act 2024 text (commencement clause): https://vlex.com/vid/civil-and-identity-registration-1078660368
+- UNICEF Act launch report, 14 May 2025: https://www.unicef.org/png/stories/papua-new-guinea-launches-new-civil-and-identity-registration-act
+- NBC Act launch report, 14 May 2025: https://www.nbc.com.pg/post/20753/pm-marape-launches-landmark-civil-and-identity-registry-reforms
+- RTA Regulations: https://www.rta.gov.pg/resources/regulations/
+- RTA Road Traffic (Fees and Charges) Regulation 2017, SI No. 3 of 2017: https://rta.gov.pg/pdfs/licences%26approvals/RT%28FeesAndCharges%29Regulation2017.pdf
+- RTA schedule from 1 June 2018: https://www.rta.gov.pg/licences-approvals/schedule-of-fees-from-1-june-2018/
+
+## 12. Consolidated disposition after this pass
+
+No source is eligible for activation from this pass. Evidence status:
+- IRC direct assets are resolved; forms remain dated 2016/2021 and currentness is unverified.
+- RPNGC fees have a primary 2020 Gazette basis; no later replacement surfaced in the available archive search, but the search is not exhaustive and processing-time claims conflict.
+- RTA's official 2018 transition and revised schedule are documented; the Gazette commencement/replacement notice trail and production-runner TLS remain open.
+- PNGCIR's commencement notice remains unlocated; launch announcements are not a substitute.
+- ICSA, Customs, Education, IPA and DICT issues remain as previously documented.
+
+All 18 registry rows remain held/pending review, with zero active sources and zero active-version pointers. No Supabase data, registry URL, class, status, active pointer or assessment gate was changed. No migration, source activation, production refresh or deployment was performed.
