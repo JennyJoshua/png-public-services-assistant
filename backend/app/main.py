@@ -15,9 +15,10 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.rag import retrieve_answer
+from app.retrieval_pipeline import filter_eligible_source_pages
 from app.runtime_observability import runtime_metrics, safe_route_label
 from app.model_provider import get_model_metrics
-from app.source_content import get_sources_status, refresh_loop, refresh_sources
+from app.source_content import get_source_pages, get_sources_status, refresh_loop, refresh_sources
 from app.source_store import (
     SourceStoreError,
     close_source_store,
@@ -226,20 +227,28 @@ async def health() -> dict[str, str]:
 
 @app.get("/api/v1/ready", tags=["system"])
 async def readiness() -> dict:
-    if not getattr(app.state, "source_store_ready", False):
-        raise HTTPException(status_code=503, detail="The approved source store is not ready.")
     source_mode = getattr(app.state, "source_store_mode", "unknown")
     active_count = getattr(app.state, "active_source_count", 0)
     if source_mode == "memory":
-        cached = [
-            item for item in get_sources_status().get("sources", [])
-            if item.get("cached") and item.get("usable_text")
-        ]
-        active_count = len(cached)
+        try:
+            pages = await get_source_pages()
+            eligible_pages, _ = filter_eligible_source_pages(pages)
+            active_count = len(eligible_pages)
+        except Exception as exc:
+            logger.error(
+                "In-memory source readiness check failed; error_type=%s",
+                type(exc).__name__,
+            )
+            active_count = 0
         app.state.active_source_count = active_count
         app.state.source_store_ready = active_count > 0
         if not app.state.source_store_ready:
-            raise HTTPException(status_code=503, detail="The in-memory source cache is not ready.")
+            raise HTTPException(
+                status_code=503,
+                detail="No active, classified source evidence is ready.",
+            )
+    elif not getattr(app.state, "source_store_ready", False):
+        raise HTTPException(status_code=503, detail="The approved source store is not ready.")
     return {
         "status": "ready",
         "source_store_mode": source_mode,
