@@ -137,6 +137,8 @@ def _extract_html_metadata(raw: bytes) -> dict[str, str]:
 
 def _extract_pdf(raw: bytes) -> tuple[str, str]:
     reader = PdfReader(io.BytesIO(raw), strict=False)
+    if reader.is_encrypted and not reader.decrypt(""):
+        raise ValueError("PDF is encrypted and requires a password.")
     pages: list[str] = []
     for page in reader.pages[:MAX_PDF_PAGES]:
         text = page.extract_text() or ""
