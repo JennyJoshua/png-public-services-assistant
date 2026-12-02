@@ -72,7 +72,8 @@ def test_first_version_is_initial_not_a_change():
 
 
 def test_refresh_assessment_records_change_impact_and_holds_unverified_update():
-    source = SOURCES[0]
+    # Use a non-ICA source: this test covers change-impact holds, not legacy-authority redirects.
+    source = next(item for item in SOURCES if item.institution == "PNGCIR")
     previous = (
         "Published on 2026-10-01. " + "The public service provides registration information. " * 12
         + "Applicants must pay an application fee of K10."
