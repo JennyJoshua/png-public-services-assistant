@@ -454,3 +454,41 @@ def test_refresh_limits_concurrent_source_fetches(monkeypatch):
     result = asyncio.run(source_content.refresh_sources())
     assert result["successful"] == len(sources)
     assert peak <= 2
+
+
+
+def test_pdf_extraction_supports_passwordless_aes_encryption():
+    from io import BytesIO
+
+    from pypdf import PdfWriter
+
+    from app.source_content import _extract_pdf
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=300, height=300)
+    writer.encrypt(user_password="", owner_password="owner-password", algorithm="AES-256")
+    encrypted = BytesIO()
+    writer.write(encrypted)
+
+    text, title = _extract_pdf(encrypted.getvalue())
+
+    assert title == "PDF document"
+    assert text == ""
+
+
+def test_pdf_extraction_rejects_password_protected_documents():
+    from io import BytesIO
+
+    import pytest
+    from pypdf import PdfWriter
+
+    from app.source_content import _extract_pdf
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=300, height=300)
+    writer.encrypt(user_password="not-empty", owner_password="owner-password", algorithm="AES-256")
+    encrypted = BytesIO()
+    writer.write(encrypted)
+
+    with pytest.raises(ValueError, match="requires a password"):
+        _extract_pdf(encrypted.getvalue())
