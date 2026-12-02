@@ -49,7 +49,7 @@ These are product goals, not a claim that every capability is currently availabl
 
 ## Current implementation
 
-The repository contains a Next.js/TypeScript frontend and a Python/FastAPI backend. The live retrieval path fetches and ranks the curated exact-URL source registry. The retrieval planner, evidence-sufficiency, verification, citation, safety and operational controls have been strengthened through the v1.1 delivery batches. However, general-web discovery is not enabled: no third-party search provider has been approved for production, so the service remains in governed approved-source-only mode. It must not imply that it searched the wider internet or that the registered sources cover every PNG agency or service.
+The repository contains a Next.js/TypeScript frontend and a Python/FastAPI backend. The live 17 November Render deployment predates the latest v1.1 governance and retrieval changes. On current GitHub `main`, the retrieval planner, evidence-sufficiency, verification, citation, safety and operational controls have been strengthened, and only active, classified source evidence is eligible for answers. However, the current Supabase registry has 18 pending sources and zero active/accepted source versions. The scheduled refresh has not populated it because the GitHub Actions repository secret `SUPABASE_DATABASE_URL` is missing. General-web discovery is not enabled: no third-party search provider has been approved for production. The service must not imply that it searched the wider internet or that the registered URLs cover every PNG agency or service. See the [source coverage baseline](docs/evaluation/SOURCE_COVERAGE_BASELINE_2026-12-02.md) for the verified registry status.
 
 The repository also contains supporting foundations from the earlier v1.0 work:
 - General lexical retrieval, vocabulary aliases, context expansion, and structure-aware extraction.
@@ -72,7 +72,7 @@ The active v1.1 delivery work is tracked in GitHub Issues:
 
 PR #94 added a reproducible 28-scenario deterministic release-evaluation matrix and its manifest-integrity checks. Its merged CI run passed 346 backend tests (5 warnings) and frontend dependency installation, typecheck, lint and production build. These controlled regression tests do not establish live government-page correctness or prove semantic correctness for every real-world question.
 
-PR #95 records the read-only Render deployment-drift findings in the release-readiness report and is tracked separately from this README update. The readiness report is [RELEASE_READINESS_BASELINE_2026-12-02.md](docs/evaluation/RELEASE_READINESS_BASELINE_2026-12-02.md).
+PR #95 records the read-only Render deployment drift, the Supabase source-registry baseline and the remaining operational blockers in the release-readiness report. PR #97 proposes a correction so memory-mode readiness checks count only eligible evidence. The readiness report is [RELEASE_READINESS_BASELINE_2026-12-02.md](docs/evaluation/RELEASE_READINESS_BASELINE_2026-12-02.md), with the detailed [source coverage baseline](docs/evaluation/SOURCE_COVERAGE_BASELINE_2026-12-02.md).
 
 Passing CI or a successful artifact audit does not constitute release readiness or production deployment approval.
 
