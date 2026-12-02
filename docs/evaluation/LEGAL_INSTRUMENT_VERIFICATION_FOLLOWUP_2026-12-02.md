@@ -150,3 +150,74 @@ No source becomes eligible for activation from this additional pass. The main ch
 - RTA's exact official rule PDF and current fee schedule are now retrievable; the internal 2015 versus website 2017 fee-regulation references and Gazette commencement evidence remain unresolved. Public web retrieval does not substitute for a successful production-runner TLS test.
 
 All 18 registry rows remain subject to their existing held/pending-review state. No Supabase write, URL/class/status change, active pointer update, migration, source activation or production deployment was performed.
+
+
+## 9. Direct IRC form assets and Gazette fee instrument — 2 December 2026
+
+### IRC — exact download assets resolved; currentness is not established
+
+The official myIRC catalogue pages were fetched with their outbound links. This resolved the exact official API asset paths for the listed files:
+
+**Taxpayer Identification Forms**
+- TIN2 Individual TIN Application PDF: https://irc.gov.pg/api/public/documents/form/121/dbo0n5-media-2016-03-17-tin2-individual-tin-application.pdf
+- TIN1 Non-Individual TIN Application PDF: https://irc.gov.pg/api/public/documents/form/124/u0gmyz-media-2016-03-17-tin1-non-individual-tin-application.pdf
+- The linked form contents explicitly state an effective date of 17 March 2016.
+- The catalogue also exposes corresponding XLSX assets and the TIN1 taxpayer guide; their exact links are present in the live catalogue extraction but are not treated as proof of a newer form revision.
+
+**Small Business Tax Forms**
+- TIN4I Registration PDF: https://irc.gov.pg/api/public/documents/form/33/e6wske-media-irc-tin4i-registration.pdf
+- TIN4I Guide PDF: https://irc.gov.pg/api/public/documents/form/44/6hyk5q-media-2021-05-21-irc-tin4i-guide-1.pdf
+- The TIN4I PDF explicitly identifies itself as “IRC TIN4I - 2021” and states “EFFECTIVE: 21st May 2021”.
+- The catalogue's TIN4I guide is a 2021-era document. Its content includes thresholds and tax-treatment guidance that must be checked against current law and current IRC policy before any user-facing tax instruction is enabled.
+
+The official catalogue pages are:
+- https://irc.gov.pg/pages/downloadable-resources/taxpayer-identification-forms
+- https://irc.gov.pg/pages/downloadable-resources/small-business-tax-forms
+
+**Disposition:** The earlier unresolved direct-asset-URL gap is closed. However, the TIN1/TIN2 forms are dated 2016 and TIN4I is dated 2021. Their current appearance in a live catalogue does not establish that the underlying forms or tax requirements are still current. Keep the relevant IRC records held pending confirmation from IRC of current form versions, current tax thresholds/rules and any replacement forms. Record exact file hashes during a controlled source-ingestion test before considering version approval.
+
+### RPNGC — 2020 National Gazette determination establishes the published fee basis
+
+A National Gazette issue indexed as No. G331, published Thursday 4 June 2020, contains a Department of Finance “Public Finance Management Act Determination of Statutory Fees and Charges for Royal Papua New Guinea Constabulary”. The determination is made under section 71A of the Public Finances (Management) Act 1995 (as amended). It expressly revokes all prior determinations for the covered RPNGC statutory fees and charges, specifies the new schedule and says it takes effect on publication in the National Gazette.
+
+Schedule 1 lists:
+- Character Checks: former K10; new K65.
+- Crime Reports: former K25; new K100.
+
+This is the controlling fee instrument identified in this research and corroborates the amounts currently shown on the RPNGC police-clearance page. The official RPNGC-hosted character-check form also uses K65. The current RPNGC web page and February 2023-hosted form still differ on processing estimates, so processing-time claims remain operational and inconsistent.
+
+The Gazette archive search did not establish whether a later RPNGC fee determination amended or replaced the 2020 schedule. Therefore, the 2020 instrument is strong primary evidence for the fee basis, but not conclusive proof that no later determination exists.
+
+References:
+- National Gazette No. G331, 4 June 2020, indexed copy: https://pngiportal.org/directory/national-gazette-g266-338-2020
+- RPNGC police-clearance service page: https://rpngc.gov.pg/advice-services/police-clearance/
+- RPNGC-hosted character-check form: https://rpngc.gov.pg/wp-content/uploads/2023/02/cl.-png-nat-form-updated.pdf
+
+**Disposition:** Upgrade the legal-evidence assessment for K65 character checks and K100 crime reports from “no controlling instrument located” to “primary Gazette instrument located; later-amendment search still required”. Do not yet change registry status or activate the source.
+
+### RTA — official pages confirm replacement of the former regime and the revised schedule
+
+The RTA Regulations page states that the Road Traffic (Fees and Charges) Regulation 2017 and associated regulations came into effect on 1 June 2018. It expressly says the schedule in the 2017 Fees and Charges Regulation “has been replaced by the Schedule of fees – from 1 June 2018”. The RTA mandate page says the former Motor Traffic Act/Regulation and related transport instruments were replaced from 1 June 2018 by the 2017 Road Traffic instruments.
+
+The official RTA-hosted 2017 Regulation is Statutory Instrument No. 3 of 2017. Its commencement clause says it comes into force the day after notification in the National Gazette. The RTA's rules index states that the Road Traffic Rules, including Licensing of Drivers 2017, came into effect on 1 June 2018. The RTA fee schedule lists learner and provisional licence fees of K70 and full licence fees from K70 (one year) to K280 (five years).
+
+This clarifies the apparent 2015 references in the 2017 driver-licensing rule: the RTA's own official mandate and regulations pages describe the 2018 transition and replacement regime. The Gazette notification/commencement page for the 2017 regulation itself was not independently located in this pass, and the exact legal source of the revised schedule is not a separately gazetted amendment in the material retrieved; RTA describes it as the replacement schedule.
+
+References:
+- RTA Regulations: https://www.rta.gov.pg/resources/regulations/
+- RTA mandate for licensing and approvals: https://www.rta.gov.pg/licences-approvals/rta-mandate-for-licensing-and-approvals/
+- Road Traffic (Fees and Charges) Regulation 2017, Statutory Instrument No. 3 of 2017: https://rta.gov.pg/pdfs/licences%26approvals/RT%28FeesAndCharges%29Regulation2017.pdf
+- RTA Rules index: https://www.rta.gov.pg/resources/rules/
+- RTA schedule from 1 June 2018: https://www.rta.gov.pg/licences-approvals/schedule-of-fees-from-1-june-2018/
+
+**Disposition:** The legal-history explanation is materially stronger and the official published schedule is identified. The production fetcher's TLS verification remains independently unresolved. Keep the RTA source held until a normal, certificate-validating production fetch succeeds and the legal notice trail is confirmed.
+
+## 10. Updated evidence decision
+
+This pass resolves the exact IRC direct asset links and identifies a primary Gazette determination for RPNGC fees. It also clarifies the RTA's official 2018 transition and replacement schedule. It does not justify source activation:
+- IRC forms are demonstrably dated 2016/2021 and require currentness confirmation.
+- RPNGC fees have a primary 2020 Gazette basis, but later amendment/replacement has not been ruled out; processing estimates conflict.
+- RTA official public documentation is consistent about the 1 June 2018 regime and replacement schedule, but production-runner TLS and Gazette notification evidence remain open.
+- All other previously identified source-verification blockers remain.
+
+No Supabase data was modified. No registry URL, class, status, active pointer or assessment gate was changed. No migration, source activation or production deployment was performed.
