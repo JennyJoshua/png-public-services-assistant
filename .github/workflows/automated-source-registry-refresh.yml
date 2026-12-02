@@ -39,7 +39,10 @@ jobs:
         run: |
           if [ -z "$SUPABASE_DATABASE_URL" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::error::SUPABASE_DATABASE_URL is not configured; monitoring cannot run."
+            echo "::error::SUPABASE_DATABASE_URL is not configured; source refresh cannot run."
+            echo "## Source refresh blocked" >> "$GITHUB_STEP_SUMMARY"
+            echo "The repository Actions secret `SUPABASE_DATABASE_URL` is missing. No source fetch, assessment, persistence, governance analysis or freshness monitoring was run." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
