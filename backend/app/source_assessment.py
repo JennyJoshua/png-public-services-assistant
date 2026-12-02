@@ -51,18 +51,27 @@ AUTHORITY_PROFILES: tuple[AuthorityProfile, ...] = (
                      SourceClass.GENERAL_WEB),
     # Existing registry rows retain the legacy "ICA" institution label.
     # The statutory authority is ICSA; its official website moved to icsa.gov.pg
-    # on 30 October 2026. Keep the legacy host only for initial URL recognition
-    # and permit the official ICSA host as the verified redirect/successor host.
+    # on 30 October 2026. Only ICSA hosts are valid final hosts. Legacy ICA hosts
+    # are mapped separately below for initial URL recognition, so a source that
+    # fails to redirect to the successor site cannot pass final_url_verified.
     # Currentness, scope, conflict and high-impact evidence gates still apply.
-    AuthorityProfile("ICA", frozenset({
-        "ica.gov.pg", "www.ica.gov.pg", "icsa.gov.pg", "www.icsa.gov.pg"
-    }), ("passport", "visa", "citizenship", "migration"),
-       SourceClass.APPROVED_AUTHORITATIVE, current_authority=True),
+    AuthorityProfile("ICA", frozenset({"icsa.gov.pg", "www.icsa.gov.pg"}),
+                     ("passport", "visa", "citizenship", "migration"),
+                     SourceClass.APPROVED_AUTHORITATIVE, current_authority=True),
 )
 
 _PROFILE_BY_HOST = {
     host: profile for profile in AUTHORITY_PROFILES for host in profile.hosts
 }
+# Transitional URL aliases are accepted only as registered origins. The final
+# content URL must still be on the successor authority's explicit host list.
+_ICA_SUCCESSOR_PROFILE = next(
+    profile for profile in AUTHORITY_PROFILES if profile.institution == "ICA"
+)
+_PROFILE_BY_HOST.update({
+    "ica.gov.pg": _ICA_SUCCESSOR_PROFILE,
+    "www.ica.gov.pg": _ICA_SUCCESSOR_PROFILE,
+})
 
 _HIGH_IMPACT = re.compile(
     r"\b(fee|fees|price|cost|eligibility|eligible|deadline|due date|"
