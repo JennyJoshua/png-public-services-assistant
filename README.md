@@ -24,11 +24,13 @@ The owner-adopted [Joshua AI Software Delivery System (JASDS) v1.0](docs/enginee
 
 ## Product direction
 
-The application provides a conversational interface for:
+The target application provides a conversational interface for:
 - Evidence-grounded answers about PNG public services, procedures, eligibility, required documents, and responsible institutions.
 - General-knowledge answers for ordinary questions, clearly distinguished from official PNG guidance.
 - Source links and dates so users can check information themselves.
 - Later, document generation from user-approved samples, preview, and DOCX/PDF export.
+
+These are product goals, not a claim that every capability is currently available in production. See the current implementation and operating mode below.
 
 ## Principles
 
@@ -39,7 +41,7 @@ The application provides a conversational interface for:
 - Clear distinction between verified official facts, recognised institutional evidence, general web guidance, and unknown information.
 - Privacy and security by design; private uploads are not public knowledge sources.
 - Users review and approve generated documents. The assistant does not submit forms, sign, certify, or make declarations on a user's behalf.
-- Search approved sources first; use bounded general-web discovery only when approved evidence is absent, weak, stale, or incomplete.
+- The v1.1 target architecture searches approved sources first and permits bounded general-web discovery only when approved evidence is insufficient and a compliant provider has been approved.
 - No unrestricted crawling, arbitrary user-supplied source URLs, model training/fine-tuning, or persistent conversation history.
 - Treat retrieved content as untrusted input, including content from official domains.
 - Do not assume Render's local filesystem is durable.
@@ -47,7 +49,7 @@ The application provides a conversational interface for:
 
 ## Current implementation
 
-The repository contains a Next.js/TypeScript frontend and a Python/FastAPI backend. The live retrieval path currently fetches and ranks the curated exact-URL source registry. General web discovery and the full v1.1 hybrid retrieval flow are not yet complete.
+The repository contains a Next.js/TypeScript frontend and a Python/FastAPI backend. The live retrieval path fetches and ranks the curated exact-URL source registry. The retrieval planner, evidence-sufficiency, verification, citation, safety and operational controls have been strengthened through the v1.1 delivery batches. However, general-web discovery is not enabled: no third-party search provider has been approved for production, so the service remains in governed approved-source-only mode. It must not imply that it searched the wider internet or that the registered sources cover every PNG agency or service.
 
 The repository also contains supporting foundations from the earlier v1.0 work:
 - General lexical retrieval, vocabulary aliases, context expansion, and structure-aware extraction.
@@ -60,21 +62,25 @@ The latest recorded controlled audit indexed 4 of 15 registered pages and produc
 ## Delivery status
 
 The active v1.1 delivery work is tracked in GitHub Issues:
-- [Batch 0 — Reconcile baseline, source policy and search-provider feasibility](https://github.com/JennyJoshua/png-public-services-assistant/issues/15)
-- [Batch 1 — General retrieval foundation](https://github.com/JennyJoshua/png-public-services-assistant/issues/16)
-- [Batch 2 — Governed web discovery and optional knowledge ingestion](https://github.com/JennyJoshua/png-public-services-assistant/issues/17)
-- [Batch 3 — Retrieval planning and evidence sufficiency](https://github.com/JennyJoshua/png-public-services-assistant/issues/18)
-- [Batch 4 — Evidence verification and safe answers](https://github.com/JennyJoshua/png-public-services-assistant/issues/19)
-- [Batch 5 — Operational reliability, privacy and security](https://github.com/JennyJoshua/png-public-services-assistant/issues/20)
-- [Batch 6 — Evaluation and release readiness](https://github.com/JennyJoshua/png-public-services-assistant/issues/21)
+- [Batch 0 — Reconcile baseline, source policy and search-provider feasibility](https://github.com/JennyJoshua/png-public-services-assistant/issues/15) — closed.
+- [Batch 1 — General retrieval foundation](https://github.com/JennyJoshua/png-public-services-assistant/issues/16) — closed.
+- [Batch 2 — Governed web discovery and optional knowledge ingestion](https://github.com/JennyJoshua/png-public-services-assistant/issues/17) — closed; production search-provider integration remains deliberately unapproved.
+- [Batch 3 — Retrieval planning and evidence sufficiency](https://github.com/JennyJoshua/png-public-services-assistant/issues/18) — closed.
+- [Batch 4 — Evidence verification and safe answers](https://github.com/JennyJoshua/png-public-services-assistant/issues/19) — closed.
+- [Batch 5 — Operational reliability, privacy and security](https://github.com/JennyJoshua/png-public-services-assistant/issues/20) — closed.
+- [Batch 6 — Evaluation and release readiness](https://github.com/JennyJoshua/png-public-services-assistant/issues/21) — open; live production checks, source-coverage disclosure, rollback verification and owner release decision remain outstanding.
 
-Recent merged implementation PRs include PRs #23–#27 (general retrieval and index foundations), PR #41 (v1.1 architecture approval), and PR #51 (safe model-provider failure diagnostics). The v1.0 index foundations remain optional supporting capabilities; production index integration is not a prerequisite for the v1.1 web-first design.
+PR #94 added a reproducible 28-scenario deterministic release-evaluation matrix and its manifest-integrity checks. Its merged CI run passed 346 backend tests (5 warnings) and frontend dependency installation, typecheck, lint and production build. These controlled regression tests do not establish live government-page correctness or prove semantic correctness for every real-world question.
+
+PR #95 records the read-only Render deployment-drift findings in the release-readiness report and is tracked separately from this README update. The readiness report is [RELEASE_READINESS_BASELINE_2026-12-02.md](docs/evaluation/RELEASE_READINESS_BASELINE_2026-12-02.md).
 
 Passing CI or a successful artifact audit does not constitute release readiness or production deployment approval.
 
 ## Hosting and provider constraints
 
 Retain the existing Render services and free Groq-hosted LLM arrangement. Keep credentials server-side. Search-provider selection must be evidence-backed for free-tier availability, terms, quotas, reliability, latency, privacy, downstream page-fetch permissions, and PNG/Pacific result quality. If no suitable compliant free search provider is established, remain in approved-source-only mode and document the limitation. Do not introduce paid search, scraping, model, fallback provider, Groq tier, or infrastructure without explicit owner approval. Never silently switch providers or models.
+
+Both production Render services were found on the `main` branch with auto-deploy disabled and no health-check path configured. Their latest deployment marked live was commit `b323ce3b73b279c6b95afa7385bad594447060df` (17 November 2026), while GitHub `main` has advanced to `b60eb1c59cc9db4f2f923e8744061ebe8b4be404`. This means the later merged v1.1 work is not yet running in production. The Render log query used for the 2 December assessment returned no records for the inspected period; therefore no current production latency, traffic, cold-start or resource measurements can be claimed. See the release-readiness report for the detailed evidence and limitations.
 
 ## Approval gates
 
