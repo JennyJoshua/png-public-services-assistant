@@ -190,3 +190,72 @@ def test_runtime_metrics_normalises_unrecognised_paths():
     metrics = RuntimeMetrics()
     metrics.record("/private/user@example.com/resource", 404, 1.0)
     assert metrics.snapshot()["path_counts"] == {"/other": 1}
+
+
+def _memory_source_page(source, *, status: str, source_class: str) -> dict:
+    return {
+        "institution": source.institution,
+        "topic": source.title,
+        "title": source.title,
+        "url": source.url,
+        "final_url": source.url,
+        "content_type": "text/html",
+        "last_checked_at": "2026-12-02T00:00:00+00:00",
+        "text": (
+            "This registered public-service page contains sufficient extracted "
+            "text for a controlled readiness fixture. It is not a live source."
+        ),
+        "_registry_source_class": source_class,
+        "_registry_status": status,
+    }
+
+
+def test_memory_readiness_rejects_cached_but_pending_sources(monkeypatch):
+    from app import main
+    from app.source_registry import SOURCES
+
+    source = SOURCES[0]
+    page = _memory_source_page(
+        source, status="pending_review", source_class="unverified_unsafe"
+    )
+
+    async def fake_source_pages():
+        return [page]
+
+    monkeypatch.setattr(main, "get_source_pages", fake_source_pages)
+    monkeypatch.setattr(main.app.state, "source_store_mode", "memory", raising=False)
+    monkeypatch.setattr(main.app.state, "source_store_ready", True, raising=False)
+    monkeypatch.setattr(main.app.state, "active_source_count", 1, raising=False)
+
+    response = client.get("/api/v1/ready")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "No active, classified source evidence is ready."
+    assert main.app.state.active_source_count == 0
+
+
+def test_memory_readiness_counts_only_active_classified_sources(monkeypatch):
+    from app import main
+    from app.source_registry import SOURCES
+
+    source = SOURCES[0]
+    page = _memory_source_page(
+        source, status="active", source_class="approved_authoritative"
+    )
+
+    async def fake_source_pages():
+        return [page]
+
+    monkeypatch.setattr(main, "get_source_pages", fake_source_pages)
+    monkeypatch.setattr(main.app.state, "source_store_mode", "memory", raising=False)
+    monkeypatch.setattr(main.app.state, "source_store_ready", True, raising=False)
+    monkeypatch.setattr(main.app.state, "active_source_count", 1, raising=False)
+
+    response = client.get("/api/v1/ready")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ready",
+        "source_store_mode": "memory",
+        "active_source_count": 1,
+    }
