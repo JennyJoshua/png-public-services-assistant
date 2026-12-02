@@ -31,7 +31,7 @@ PR #94 was merged to main at `b60eb1c59cc9db4f2f923e8744061ebe8b4be404`.
 Documentation PR #95's CI run #279 passed. README PR #96's CI run #280 also passed:
 https://github.com/JennyJoshua/png-public-services-assistant/actions/runs/46788339356
 
-These are repository CI results, not live Render performance measurements. The readiness-correctness fix is proposed separately in PR #97 and must pass CI before it can be treated as delivered.
+These are repository CI results, not live Render performance measurements. PR #97 proposes the readiness-correctness fix; its CI run #281 passed **348 backend tests, 5 warnings**, and frontend checks. The PR remains open and unmerged, so the fix is not yet part of main or production.
 
 ## Source coverage and current database state
 
