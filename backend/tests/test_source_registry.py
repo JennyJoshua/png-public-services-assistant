@@ -1,4 +1,6 @@
 from dataclasses import FrozenInstanceError
+from pathlib import Path
+import re
 from urllib.parse import urlparse
 
 import pytest
@@ -140,3 +142,47 @@ def test_broken_source_must_return_to_review_before_activation():
 def test_same_status_transition_is_idempotent():
     source = SOURCES[0]
     assert transition_source_status(source, "pending_review") is source
+
+
+
+def _read_sql_source_map(path: Path):
+    pattern = re.compile(
+        r"^\\('([0-9a-f-]{36})', '([^']+)', '([^']+)', '([^']+)'\\)(?:,|;)$",
+        re.MULTILINE,
+    )
+    return pattern.findall(path.read_text(encoding="utf-8"))
+
+
+def test_forward_and_rollback_sql_share_the_same_exact_11_row_mapping():
+    repo_root = Path(__file__).resolve().parents[2]
+    sql_dir = repo_root / "docs" / "evaluation" / "sql"
+    forward_rows = _read_sql_source_map(
+        sql_dir / "source_registry_url_corrections_forward_2026-12-03.sql"
+    )
+    rollback_rows = _read_sql_source_map(
+        sql_dir / "source_registry_url_corrections_rollback_2026-12-03.sql"
+    )
+
+    assert len(forward_rows) == 11
+    assert forward_rows == rollback_rows
+    assert len({row[0] for row in forward_rows}) == 11
+    assert len({row[1] for row in forward_rows}) == 11
+    assert len({row[3] for row in forward_rows}) == 11
+
+    expected_by_key = {key: url for (_, key), url in EXPECTED_SOURCE_URLS.items()}
+    for _, source_key, _, new_url in forward_rows:
+        assert expected_by_key[source_key] == new_url
+
+
+def test_source_url_sql_keeps_every_target_in_the_held_state():
+    repo_root = Path(__file__).resolve().parents[2]
+    sql_dir = repo_root / "docs" / "evaluation" / "sql"
+    for filename in (
+        "source_registry_url_corrections_forward_2026-12-03.sql",
+        "source_registry_url_corrections_rollback_2026-12-03.sql",
+    ):
+        sql = (sql_dir / filename).read_text(encoding="utf-8")
+        assert "status = 'pending_review'" in sql
+        assert "source_class = 'unverified_unsafe'" in sql
+        assert "canonical_url IS NULL" in sql
+        assert "active_version_id IS NULL" in sql
