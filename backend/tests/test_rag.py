@@ -72,8 +72,8 @@ def test_rank_passages_returns_empty_when_no_query_overlap() -> None:
 def test_pngcir_is_an_explicit_curated_source_set() -> None:
     pngcir_urls = {source.url for source in SOURCES if source.institution == "PNGCIR"}
     assert pngcir_urls == {
-        "https://pngcir.gov.pg/nid-registration-information",
-        "https://www.pngcir.gov.pg",
+        "https://pngcir.gov.pg/nid-registration-information/",
+        "https://pngcir.gov.pg/",
     }
 
 
@@ -81,7 +81,7 @@ def test_national_id_question_ranks_official_registration_instructions() -> None
     pages = [{
         "institution": "Papua New Guinea Civil and Identity Registry",
         "title": "PNGCIR — NID Registration Information",
-        "url": "https://pngcir.gov.pg/nid-registration-information/",
+        "url": "https://pngcir.gov.pg/nid-registration-information//",
         "publication_date": None,
         "last_checked_at": "2026-11-13T00:00:00+00:00",
         "text": (
@@ -112,7 +112,7 @@ def test_national_id_query_keeps_registration_form_and_in_person_capture_passage
     page = {
         "institution": "Papua New Guinea Civil and Identity Registry",
         "title": "PNGCIR — NID Registration Information",
-        "url": "https://pngcir.gov.pg/nid-registration-information/",
+        "url": "https://pngcir.gov.pg/nid-registration-information//",
         "publication_date": None,
         "last_checked_at": "2026-11-13T00:00:00+00:00",
         "text": (
@@ -133,7 +133,7 @@ def test_nid_abbreviation_ranks_official_registration_instructions() -> None:
     page = {
         "institution": "Papua New Guinea Civil and Identity Registry",
         "title": "PNGCIR — NID Registration Information",
-        "url": "https://pngcir.gov.pg/nid-registration-information/",
+        "url": "https://pngcir.gov.pg/nid-registration-information//",
         "publication_date": None,
         "last_checked_at": "2026-11-13T00:00:00+00:00",
         "text": (
@@ -153,7 +153,7 @@ def test_identity_card_wording_matches_registered_vocabulary_aliases() -> None:
     page = {
         "institution": "Papua New Guinea Civil and Identity Registry",
         "title": "PNGCIR — NID Registration Information",
-        "url": "https://pngcir.gov.pg/nid-registration-information/",
+        "url": "https://pngcir.gov.pg/nid-registration-information//",
         "publication_date": None,
         "last_checked_at": "2026-11-13T00:00:00+00:00",
         "text": (
@@ -170,7 +170,7 @@ def test_identity_card_wording_matches_registered_vocabulary_aliases() -> None:
 def test_ipa_business_registration_sources_are_curated() -> None:
     ipa_urls = {source.url for source in SOURCES if source.institution == "IPA"}
     assert ipa_urls == {
-        "https://www.ipa.gov.pg/public/prescribedforms.aspx",
+        "https://www.ipa.gov.pg/public/help.aspx?cn=FormsForDownload",
         "https://www.ipa.gov.pg/Documentation/PG/PublicNotices/TransitionalUpdateOnIPANewOnlineRegistrySystem.pdf",
     }
 
@@ -242,7 +242,7 @@ def test_nid_registration_does_not_trigger_ipa_business_boost() -> None:
     pages = [{
         "institution": "Papua New Guinea Civil and Identity Registry",
         "title": "PNGCIR — NID Registration Information",
-        "url": "https://pngcir.gov.pg/nid-registration-information/",
+        "url": "https://pngcir.gov.pg/nid-registration-information//",
         "publication_date": None,
         "last_checked_at": "2026-11-14T00:00:00+00:00",
         "text": "Download the National Identity registration form and lodge it at the registry office for fingerprint capture.",
@@ -384,8 +384,8 @@ def test_live_retrieval_excludes_pending_sources_before_model_generation(monkeyp
     page = {
         "institution": "PNGCIR",
         "title": "NID registration information",
-        "url": "https://pngcir.gov.pg/nid-registration-information",
-        "final_url": "https://pngcir.gov.pg/nid-registration-information",
+        "url": "https://pngcir.gov.pg/nid-registration-information/",
+        "final_url": "https://pngcir.gov.pg/nid-registration-information/",
         "content_type": "text/html; charset=utf-8",
         "publication_date": None,
         "last_checked_at": "2026-11-16T07:00:00+00:00",
@@ -412,8 +412,8 @@ def test_eligibility_filter_excludes_pending_and_unclassified_registry_sources()
     from app.retrieval_pipeline import filter_eligible_source_pages
 
     page = {
-        "url": "https://pngcir.gov.pg/nid-registration-information",
-        "final_url": "https://pngcir.gov.pg/nid-registration-information",
+        "url": "https://pngcir.gov.pg/nid-registration-information/",
+        "final_url": "https://pngcir.gov.pg/nid-registration-information/",
         "last_checked_at": "2026-11-16T07:00:00+00:00",
         "text": "Applicants must lodge the completed form at the registry office.",
     }
