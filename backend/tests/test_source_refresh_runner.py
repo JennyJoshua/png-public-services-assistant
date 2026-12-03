@@ -207,3 +207,17 @@ def test_resolved_exception_count_is_returned_for_recovery_reporting():
     assert resolved == 3
     assert "status = 'resolved'" in cursor.query
     assert "status in ('open', 'retrying')" in cursor.query
+
+
+def test_tls_certificate_validation_failure_is_critical_and_retryable():
+    from app.source_exception_policy import classify_fetch_failure, retry_delay_for_attempt
+
+    policy = classify_fetch_failure({
+        "http_status": None,
+        "error": "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired",
+    })
+
+    assert policy.retryable is True
+    assert policy.reason_code == "tls_certificate_validation_failed"
+    assert policy.severity == "critical"
+    assert retry_delay_for_attempt(5).days == 7
