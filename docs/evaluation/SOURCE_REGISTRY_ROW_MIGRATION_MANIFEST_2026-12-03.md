@@ -35,12 +35,13 @@ Every row currently remains `pending_review`, `unverified_unsafe`, with `canonic
 
 ## Controlled change sequence
 
-1. Owner reviews and explicitly approves any proposed live row mapping.
-2. Before writing, re-read the target UUIDs and assert each current URL still matches this manifest. Abort if any row changed.
-3. Prepare a reversible, row-specific SQL migration that updates only approved `registered_url` values and records before/after values in audit metadata. Do not modify source class, status, canonical URL, active version, or activation decisions as part of a URL correction.
-4. Run the migration only after explicit owner approval.
-5. Use a separately approved refresh operation, then review each fetch result and assessment. A successful fetch is not activation approval.
-6. Keep every row held until currentness, legal authority, topic scope, controlling-instrument and corroboration gates pass.
+1. Owner reviews and explicitly approves each proposed live row mapping.
+2. Prepare a matching code change to `backend/sources.txt` on a separate branch so its exact URL, institution and topic entries match the approved database mappings. Add tests that assert each approved URL appears exactly once. Do not merge this code change yet.
+3. Before writing, re-read the target UUIDs and assert each current URL still matches this manifest. Abort if any row changed.
+4. Prepare a reversible, row-specific SQL migration that updates only approved `registered_url` values and records before/after values in audit metadata. Do not modify source class, status, canonical URL, active version, or activation decisions as part of a URL correction.
+5. Apply the migration only after explicit owner approval. Then merge the matching source-inventory code change after confirming both sides use identical URLs. If the scheduled refresh runs between these two steps, the exact-URL filter will skip the temporarily unmatched rows; do not manually dispatch refresh until both sides are verified.
+6. Use a separately approved refresh operation, then review each fetch result and assessment. A successful fetch is not activation approval.
+7. Keep every row held until currentness, legal authority, topic scope, controlling-instrument and corroboration gates pass.
 
 ## Important implementation notes
 
