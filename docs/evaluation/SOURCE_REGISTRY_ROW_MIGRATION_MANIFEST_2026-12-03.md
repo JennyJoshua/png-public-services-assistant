@@ -51,6 +51,21 @@ Every row currently remains `pending_review`, `unverified_unsafe`, with `canonic
 - The IRC catalogue's HTTP 200 response is not proof that content was extracted. The JavaScript shell must remain a failed/held evidence result.
 - PR #102's TLS exception-classification fix is merged, but it does not correct RTA's certificate or make the source eligible for activation.
 
+
+## Migration-history and auditability check
+
+A read-only inspection of `supabase_migrations.schema_migrations` found five applied migrations:
+
+- `20261127082321` — `source_registry_storage_foundation`
+- `20261127082338` — `source_registry_service_role_policies_and_indexes`
+- `20261127082346` — `protect_immutable_source_versions`
+- `20261127082415` — `lock_source_version_trigger_search_path`
+- `20261127085717` — `seed_initial_pending_source_registry`
+
+All five rows have `rollback = NULL`. The registry schema also has a unique constraint on `registered_url`; no dedicated source-registry URL audit table was found in the inspected schema.
+
+**Consequence:** do not describe a future URL correction as automatically reversible. Before any owner-approved write, prepare and independently review both a forward SQL script and an explicit rollback SQL script, with preflight duplicate-URL checks and exact UUID/current-URL assertions. Preserve before/after values in a durable audit record; if a dedicated audit table is proposed, design its access controls and retention in the same review. Test the forward and rollback statements against a disposable schema or isolated test database before applying them to the live project. No such scripts have been applied or tested against production.
+
 ## Current database safety snapshot
 
 Read-only query on 3 December 2026:
