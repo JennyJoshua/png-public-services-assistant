@@ -7,7 +7,7 @@ from app.retrieval_contracts import (
 from app.retrieval_pipeline import page_to_fetched_document
 
 
-URL = "https://pngcir.gov.pg/nid-registration-information"
+URL = "https://pngcir.gov.pg/nid-registration-information/"
 TOPIC = "Online birth and NID registration, witness rules"
 
 
