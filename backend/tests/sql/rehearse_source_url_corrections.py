@@ -46,6 +46,8 @@ def main() -> None:
                 "Rollback unexpectedly succeeded after a source left pending_review"
             )
 
+        # The failed script intentionally leaves its explicit transaction aborted.
+        connection.execute("ROLLBACK", prepare=False)
         connection.execute(
             "UPDATE private.source_registry "
             "SET status = 'pending_review' "
