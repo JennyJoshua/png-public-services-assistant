@@ -267,3 +267,48 @@ No source is eligible for activation from this pass. Evidence status:
 - ICSA, Customs, Education, IPA and DICT issues remain as previously documented.
 
 All 18 registry rows remain held/pending review, with zero active sources and zero active-version pointers. No Supabase data, registry URL, class, status, active pointer or assessment gate was changed. No migration, source activation, production refresh or deployment was performed.
+
+## 13. Independent cross-check of unresolved commencement and fee evidence — 3 December 2026
+
+### ICSA Act commencement — the 9 July date now has a second official audit-report reference
+
+A further check located the Auditor-General's Part IV 2011 report as well as the previously cited Part IV 2017 report. Both state that the Immigration and Citizenship Service Act 2010 came into operation on 9 July 2010. The PacLII legislation index and vLex record continue to list 15 July 2010.
+
+This means the 9 July date is repeated in two official Auditor-General reporting documents, while 15 July is repeated in two legal-index records. The evidence is stronger for 9 July than a single-report discrepancy, but neither set of secondary references replaces the Act's required Head-of-State Gazette commencement notice. The six-day discrepancy remains unresolved at primary-source level.
+
+**Disposition:** Record 9 July as the date stated by both Auditor-General reports, but do not silently overwrite the conflicting 15 July legal-index date. Obtain the original Gazette commencement notice before making an exact commencement-date claim. This does not affect the separate PR #101 finding that ICSA is the successor authority for the current website domain.
+
+References:
+- Auditor-General Part IV 2011 report: https://ago.gov.pg/wp-content/uploads/2020/04/PartIV2011.pdf
+- Auditor-General Part IV 2017 report: https://s3-eu-west-1.amazonaws.com/downloads.pngiportal.org/documents/AGO_2017_P4.pdf
+- PacLII legislation index, updated 14 April 2022: https://www.paclii.org/pg/indices/legis/pnglaws-april2022.pdf
+- vLex Act record: https://vlex.com/vid/immigration-and-citizenship-service-923861760
+
+### RTA — official administrative evidence is consistent, but Gazette proof is still missing
+
+A fresh search reconfirmed that RTA's official Regulations page says the Road Traffic (Fees and Charges) Regulation 2017 and related regulations took effect on 1 June 2018, and that the Regulation's original fee schedule was replaced by RTA's published schedule from that date. The official RTA driver-licensing page independently assigns overall responsibility and licensing fees to RTA from 1 June 2018, while noting that MVIL and some provincial governments deliver the service. The official replacement schedule lists learner and provisional licences at K70 and full licences from K70 to K280 depending on duration.
+
+The Regulation itself contains a commencement clause tied to the day after National Gazette notification. This pass again did not locate the specific Gazette notification or a separate gazetted instrument that legally effects the replacement schedule. The official RTA pages provide a consistent operational account, not the missing primary notice.
+
+**Disposition:** The RTA fee page is the best located official operational schedule and should be treated as a candidate evidence source with its 1 June 2018 date and source scope clearly preserved. Do not represent the Gazette notification trail as verified. Keep the registry source held until the Gazette evidence and normal production-runner TLS validation are obtained.
+
+References:
+- RTA Regulations: https://www.rta.gov.pg/resources/regulations/
+- RTA driver licensing: https://www.rta.gov.pg/licences-approvals/driver-licensing/
+- RTA mandate: https://www.rta.gov.pg/licences-approvals/rta-mandate-for-licensing-and-approvals/
+- RTA schedule from 1 June 2018: https://www.rta.gov.pg/licences-approvals/schedule-of-fees-from-1-june-2018/
+
+### RPNGC — later-instrument search remains inconclusive
+
+A further targeted web search for 2021–2026 RPNGC/Constabulary character-check and statutory-fee determinations did not return a later instrument. It did surface a 2023 National Gazette index volume, but not a later RPNGC fee determination. This does not establish that all Gazette volumes for the period were searched or that OCR/indexing was complete.
+
+**Disposition:** Retain the 4 June 2020 Gazette determination as the primary fee instrument located for K65 character checks and K100 crime reports. Phrase the evidence as “no later replacement located in the searches performed,” not “no later replacement exists.” Continue to hold the source pending direct RPNGC/Finance confirmation or a complete official Gazette review.
+
+Reference:
+- National Gazette G66–117, 2023 archive index: https://pngiportal.org/directory/national-gazette-g66-117-2023
+
+### Consolidated result
+
+This pass strengthens the documentary basis for reporting that the ICSA Act commencement date is disputed, with two Auditor-General reports stating 9 July 2010 and legal indexes stating 15 July 2010. It does not resolve the primary Gazette gap. The RTA administrative schedule and transition remain consistently described by RTA but lack the located Gazette notification. The RPNGC later-instrument search remains qualified.
+
+No source is eligible for activation from this pass. All 18 registry rows remain held/pending review, with zero active sources and zero active-version pointers. No Supabase data, registry URL, class, status, active pointer or assessment gate was changed. No migration, refresh, source activation or production deployment was performed.
