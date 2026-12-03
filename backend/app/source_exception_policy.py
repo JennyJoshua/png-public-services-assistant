@@ -27,6 +27,16 @@ def classify_fetch_failure(status: dict[str, Any]) -> FetchFailurePolicy:
         return FetchFailurePolicy(False, f"permanent_http_{code}", "critical")
     if code == 200:
         return FetchFailurePolicy(False, "permanent_content_error", "critical")
+    # TLS validation failures are security-critical, but retryable: a site
+    # owner may renew or repair the certificate chain between scheduled runs.
+    # Never turn these into an insecure request or disable certificate checks.
+    if any(term in error for term in (
+        "certificate_verify_failed",
+        "certificate verify failed",
+        "ssl: certificate",
+        "tls certificate",
+    )):
+        return FetchFailurePolicy(True, "tls_certificate_validation_failed", "critical")
     if any(term in error for term in ("timeout", "timed out", "connect", "network", "temporarily unavailable")):
         return FetchFailurePolicy(True, "transient_network_error", "warning")
     if any(term in error for term in ("redirect destination", "unsupported content type", "no usable text", "download exceeded")):
@@ -37,7 +47,11 @@ def retry_delay_for_attempt(attempt_count: int) -> timedelta:
     attempt = max(1, int(attempt_count))
     return timedelta(days=min(2 ** (attempt - 1), MAX_AUTOMATED_RETRY_DAYS))
 
-def severity_for_attempt(attempt_count: int, *, retryable: bool) -> str:
+def severity_for_attempt(
+    attempt_count: int, *, retryable: bool, reason_code: str | None = None
+) -> str:
+    if reason_code == "tls_certificate_validation_failed":
+        return "critical"
     return "critical" if (not retryable or int(attempt_count) >= ESCALATION_ATTEMPTS) else "warning"
 
 def permanent_recheck_delay() -> timedelta:
