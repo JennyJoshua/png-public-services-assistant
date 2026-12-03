@@ -11,11 +11,38 @@ from app.source_registry import (
 )
 
 
+EXPECTED_SOURCE_URLS = {
+    ("ICA", "How to apply for a PNG passport"): "https://icsa.gov.pg/passports/apply-for-or-renew-a-passport",
+    ("ICA", "Passport FAQ"): "https://ica.gov.pg/faq/passport",
+    ("ICA", "Passport forms"): "https://ica.gov.pg/passport/application-forms",
+    ("ICA", "Visa and migration fees"): "https://icsa.gov.pg/visas/visa-fees",
+    ("PNGCIR", "Online birth and NID registration, witness rules"): "https://pngcir.gov.pg/nid-registration-information/",
+    ("PNGCIR", "About the registry, contacts"): "https://pngcir.gov.pg/",
+    ("RPNGC", "Online police clearance steps"): "https://rpngc.gov.pg/advice-services/epolice-clearance/",
+    ("RPNGC", "Types of clearance and requirements"): "https://rpngc.gov.pg/advice-services/police-clearance/",
+    ("RTA", "Driver licensing rules"): "https://www.rta.gov.pg/licences-approvals/driver-licensing/",
+    ("IPA", "Forms and searches"): "https://www.ipa.gov.pg/public/help.aspx?cn=FormsForDownload",
+    ("IPA", "New online registry (Dec 2022)"): "https://www.ipa.gov.pg/Documentation/PG/PublicNotices/TransitionalUpdateOnIPANewOnlineRegistrySystem.pdf",
+    ("IRC", "TIN registration (VERIFY it loads)"): "https://irc.gov.pg/pages/know-your-taxes/tin-registration",
+    ("IRC", "Tax forms (VERIFY it loads)"): "https://irc.gov.pg/tax-forms/",
+    ("IRC", "Small business TIN form"): "https://irc.gov.pg/api/public/documents/form/33/e6wske-media-irc-tin4i-registration.pdf",
+    ("Education", "2026 Free Education Policy"): "https://education.gov.pg/admin/images/products/03_02_26%20_N_MPS_on%20GFEP_202695.pdf",
+    ("Education", "Fee policy and limits"): "https://education.gov.pg/Government-Tuition-Fee-Subsidy-Report/",
+    ("Customs", "Importer/exporter registration"): "https://www.customs.gov.pg/trade/tin_reg",
+    ("DICT", "e-Government portal progress"): "https://www.ict.gov.pg/a-digital-leap-for-png-dict-secretary-explains-progress-in-digital-government-journey/",
+}
+
+
 def test_registry_has_unique_exact_https_seed_urls():
     urls = [source.url for source in SOURCES]
     assert len(urls) == 18
     assert len(urls) == len(set(urls))
     assert all(urlparse(url).scheme == "https" for url in urls)
+
+
+def test_sources_match_the_reviewed_row_mapping_manifest():
+    actual = {(source.institution, source.title): source.url for source in SOURCES}
+    assert actual == EXPECTED_SOURCE_URLS
 
 
 def test_new_sources_default_to_pending_review_and_unknown_metadata():
