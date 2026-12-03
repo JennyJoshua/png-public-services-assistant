@@ -45,6 +45,23 @@ BEGIN
             forward_rows, rollback_rows;
     END IF;
 
+    IF EXISTS (
+        SELECT 1
+        FROM _source_url_map m
+        WHERE NOT EXISTS (
+            SELECT 1
+            FROM private.source_registry_url_audit a
+            WHERE a.change_set = 'source-registry-url-corrections-2026-12-03-v1'
+              AND a.action = 'forward'
+              AND a.source_id = m.id
+              AND a.source_key = m.source_key
+              AND a.old_registered_url = m.old_url
+              AND a.new_registered_url = m.new_url
+        )
+    ) THEN
+        RAISE EXCEPTION 'Forward audit history does not match the exact 11-row correction map';
+    END IF;
+
     SELECT count(*) INTO matched_rows
     FROM _source_url_map m
     JOIN private.source_registry r
