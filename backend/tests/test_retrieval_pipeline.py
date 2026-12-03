@@ -10,7 +10,7 @@ from app.retrieval_pipeline import build_evidence_records, page_to_fetched_docum
 
 
 NOW = "2026-11-16T07:00:00+00:00"
-URL = "https://pngcir.gov.pg/nid-registration-information"
+URL = "https://pngcir.gov.pg/nid-registration-information/"
 TEXT = "Applicants must lodge the completed form at the registry office."
 
 
@@ -133,10 +133,10 @@ def test_page_publication_date_is_kept_as_document_metadata_only():
     assert document.source.last_reviewed_at is None
 
 def test_adapter_allows_redirect_between_png_government_hosts():
-    document = page(final_url="https://www.pngcir.gov.pg/nid-registration-information")
+    document = page(final_url="https://www.pngcir.gov.pg/nid-registration-information/")
     fetched = page_to_fetched_document(document)
     assert fetched.canonical_url == URL
-    assert fetched.final_url == "https://www.pngcir.gov.pg/nid-registration-information"
+    assert fetched.final_url == "https://www.pngcir.gov.pg/nid-registration-information/"
 
 
 def test_adapter_rejects_redirect_from_png_government_host_to_non_government_host():
