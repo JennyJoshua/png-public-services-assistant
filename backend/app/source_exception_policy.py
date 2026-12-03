@@ -27,6 +27,16 @@ def classify_fetch_failure(status: dict[str, Any]) -> FetchFailurePolicy:
         return FetchFailurePolicy(False, f"permanent_http_{code}", "critical")
     if code == 200:
         return FetchFailurePolicy(False, "permanent_content_error", "critical")
+    # TLS validation failures are security-critical, but retryable: a site
+    # owner may renew or repair the certificate chain between scheduled runs.
+    # Never turn these into an insecure request or disable certificate checks.
+    if any(term in error for term in (
+        "certificate_verify_failed",
+        "certificate verify failed",
+        "ssl: certificate",
+        "tls certificate",
+    )):
+        return FetchFailurePolicy(True, "tls_certificate_validation_failed", "critical")
     if any(term in error for term in ("timeout", "timed out", "connect", "network", "temporarily unavailable")):
         return FetchFailurePolicy(True, "transient_network_error", "warning")
     if any(term in error for term in ("redirect destination", "unsupported content type", "no usable text", "download exceeded")):
