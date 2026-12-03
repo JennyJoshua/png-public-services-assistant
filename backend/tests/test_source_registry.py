@@ -147,7 +147,7 @@ def test_same_status_transition_is_idempotent():
 
 def _read_sql_source_map(path: Path):
     pattern = re.compile(
-        r"^\\('([0-9a-f-]{36})', '([^']+)', '([^']+)', '([^']+)'\\)(?:,|;)$",
+        r"^\('([0-9a-f-]{36})', '([^']+)', '([^']+)', '([^']+)'\)(?:,|;)$",
         re.MULTILINE,
     )
     return pattern.findall(path.read_text(encoding="utf-8"))
