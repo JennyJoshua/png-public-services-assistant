@@ -73,49 +73,16 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v4
-      - name: Install PostgreSQL client
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client
-      - name: Create disposable registry fixture
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PostgreSQL driver
+        run: python -m pip install "psycopg[binary]==3.3.9"
+      - name: Rehearse forward and rollback SQL against disposable PostgreSQL
         env:
           PGHOST: localhost
           PGPORT: 5432
           PGUSER: postgres
           PGPASSWORD: postgres
           PGDATABASE: source_url_test
-        run: psql -v ON_ERROR_STOP=1 -f backend/tests/sql/source_registry_url_corrections_fixture.sql
-      - name: Apply forward SQL and verify audit controls
-        env:
-          PGHOST: localhost
-          PGPORT: 5432
-          PGUSER: postgres
-          PGPASSWORD: postgres
-          PGDATABASE: source_url_test
-        run: |
-          psql -v ON_ERROR_STOP=1 -f docs/evaluation/sql/source_registry_url_corrections_forward_2026-12-03.sql
-          psql -v ON_ERROR_STOP=1 -f backend/tests/sql/assert_source_url_forward.sql
-      - name: Confirm rollback refuses changed source state
-        env:
-          PGHOST: localhost
-          PGPORT: 5432
-          PGUSER: postgres
-          PGPASSWORD: postgres
-          PGDATABASE: source_url_test
-        run: |
-          psql -v ON_ERROR_STOP=1 -c "UPDATE private.source_registry SET status = 'active' WHERE source_key = 'rta-driver-licensing';"
-          if psql -v ON_ERROR_STOP=1 -f docs/evaluation/sql/source_registry_url_corrections_rollback_2026-12-03.sql; then
-            echo "Rollback unexpectedly succeeded after a source left pending_review."
-            exit 1
-          else
-            echo "Rollback correctly refused to change a source that left the held state."
-          fi
-          psql -v ON_ERROR_STOP=1 -c "UPDATE private.source_registry SET status = 'pending_review' WHERE source_key = 'rta-driver-licensing';"
-      - name: Apply rollback and verify restoration
-        env:
-          PGHOST: localhost
-          PGPORT: 5432
-          PGUSER: postgres
-          PGPASSWORD: postgres
-          PGDATABASE: source_url_test
-        run: |
-          psql -v ON_ERROR_STOP=1 -f docs/evaluation/sql/source_registry_url_corrections_rollback_2026-12-03.sql
-          psql -v ON_ERROR_STOP=1 -f backend/tests/sql/assert_source_url_rollback.sql
+        run: python backend/tests/sql/rehearse_source_url_corrections.py
