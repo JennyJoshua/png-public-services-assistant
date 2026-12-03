@@ -169,9 +169,21 @@ def test_forward_and_rollback_sql_share_the_same_exact_11_row_mapping():
     assert len({row[1] for row in forward_rows}) == 11
     assert len({row[3] for row in forward_rows}) == 11
 
-    expected_by_key = {key: url for (_, key), url in EXPECTED_SOURCE_URLS.items()}
+    source_key_to_inventory_key = {
+        "customs-import-export-registration": ("Customs", "Importer/exporter registration"),
+        "education-2026-free-education-policy": ("Education", "2026 Free Education Policy"),
+        "ica-passport-application": ("ICA", "How to apply for a PNG passport"),
+        "ica-visa-migration-fees": ("ICA", "Visa and migration fees"),
+        "ipa-prescribed-forms": ("IPA", "Forms and searches"),
+        "irc-tin4i-registration-form": ("IRC", "Small business TIN form"),
+        "pngcir-official-home": ("PNGCIR", "About the registry, contacts"),
+        "pngcir-nid-registration": ("PNGCIR", "Online birth and NID registration, witness rules"),
+        "rpngc-epolice-clearance": ("RPNGC", "Online police clearance steps"),
+        "rpngc-police-clearance": ("RPNGC", "Types of clearance and requirements"),
+        "rta-driver-licensing": ("RTA", "Driver licensing rules"),
+    }
     for _, source_key, _, new_url in forward_rows:
-        assert expected_by_key[source_key] == new_url
+        assert EXPECTED_SOURCE_URLS[source_key_to_inventory_key[source_key]] == new_url
 
 
 def test_source_url_sql_keeps_every_target_in_the_held_state():
