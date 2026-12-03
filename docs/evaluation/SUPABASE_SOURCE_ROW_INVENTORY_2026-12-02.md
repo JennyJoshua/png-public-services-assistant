@@ -58,3 +58,18 @@ The UUIDs below were read directly from private.source_registry. They are stable
 Use these exact UUIDs to build a reviewed row-by-row migration proposal only after the official candidate pages, source scope and verification evidence are confirmed. The migration must update rows by UUID, not row order. Preserve auditability and immutable historical versions. No source should become active solely because its URL is corrected or a fetch succeeds.
 
 **No data was modified by this inspection.**
+
+## Fresh read-only revalidation — 3 December 2026
+
+The registry was queried again directly in Supabase using SELECT statements only. All 18 source keys and UUIDs in the mapping above still match the live `private.source_registry` rows one-for-one. No missing, duplicate or additional registry key was returned.
+
+The current snapshot remains:
+- `private.source_registry`: 18 rows; every row is `pending_review`, `unverified_unsafe`, with `active_version_id IS NULL`.
+- `private.source_versions`: 9 rows.
+- `private.source_assessment_decisions`: 9 rows.
+- `private.source_refresh_results`: 18 rows.
+- `private.source_exceptions`: 18 rows.
+
+The fresh SELECT also reconfirmed that every `canonical_url` is NULL. No registry row, URL, class, status, active pointer, version, assessment, refresh result or exception was changed by this revalidation. This is a point-in-time read-only confirmation, not approval for a migration or activation.
+
+**Row-mapping result:** 18/18 source keys and UUIDs match the existing inventory. The next correction step, if approved separately, must continue to use these UUIDs and explicit row-specific review decisions; do not infer row identity from ordering.
