@@ -366,7 +366,11 @@ async def _record_fetch_failure(pool: Any, *, source_row: dict[str, Any], run_id
                     now=now, retryable=policy.retryable, backoff=policy.retryable, severity=policy.severity,
                 )
                 next_refresh = exception["next_retry_at"] if policy.retryable else now + permanent_recheck_delay()
-                severity = severity_for_attempt(exception["attempt_count"], retryable=policy.retryable)
+                severity = severity_for_attempt(
+                    exception["attempt_count"],
+                    retryable=policy.retryable,
+                    reason_code=policy.reason_code,
+                )
                 if severity != exception["severity"]:
                     await cursor.execute("update private.source_exceptions set severity = %s where source_id = %s and category = 'fetch_failed' and status in ('open', 'retrying')", (severity, source_id))
                 await cursor.execute("""
