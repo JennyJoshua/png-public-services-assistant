@@ -41,6 +41,7 @@ The source loader parses each inventory row as URL | agency | topic. The refresh
 - It checks duplicate proposed URLs and collisions with any other registry row.
 - It creates a private audit table with RLS enabled, no public/anon/authenticated access, and service-role read-only access. The owner-executed script writes audit entries; service role receives no UPDATE or DELETE privilege.
 - Rollback SQL requires the exact forward audit set, refuses to run after any source has left the held state, checks restored URL collisions, records rollback events, and restores the original URLs. It does not delete the audit table or history.
+- CI now includes a disposable PostgreSQL 17 rehearsal: it applies the forward script, checks the 11 URLs and audit permissions/RLS, confirms rollback refuses a row that leaves pending_review, then restores the row and verifies rollback plus retained audit history. This test database is isolated from Supabase.
 - Neither script changes source class, status, status reason, canonical URL, active version, institution, topic, refresh timestamps, source versions, assessment decisions or exceptions.
 - Audit retention: no automatic purge is configured. Records remain until a separate owner-approved retention schedule is adopted; do not add automatic deletion without that policy.
 
